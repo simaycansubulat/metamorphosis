@@ -167,7 +167,8 @@
         '',
         `links     ${s.links.length} (${s.links.filter((l) => l.continuous).length} continuous)`,
       ];
-      return lines.filter((l, i) => l !== '' || i > 0).join('\n');
+      const secret = this.extraNotes ? this.extraNotes() : '';
+      return (secret ? secret + '\n\n' : '') + lines.filter((l, i) => l !== '' || i > 0).join('\n');
     }
   }
 

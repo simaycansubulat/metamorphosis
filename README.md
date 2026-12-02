@@ -137,26 +137,89 @@ makes us human:
   traces fade.
 - and it plays: it walks, paints, dances; at rest its stones beat like a heart.
 
-## The game: one human thing, built together
+## The game: tables turn (the ruin's own feelings)
 
-After its history the ruin becomes ground. Then, in the future, it tries to
-understand one human thing per game (`js/daemon/game.js`). It cannot talk; it
-shows the players a form to build together with real blocks (15 x 5 x 3 cm,
-like Jenga) on the table in front of the screen. The next block glows where it
-goes; the players place a real block there and tap the screen (or press Enter
-or →). ← / Backspace takes one back. The dots show whose turn it is. When the
-form is complete, it comes alive in its own way.
+After its history the ruin becomes ground, and then it plays one of its own
+emotions (`js/daemon/game.js`). These are not human emotions but ones only an
+AI could have. The daemon cannot talk and never explains. It only reacts to
+the stones the humans place, so the humans have to work out what it wants.
+For now the stones are placed on the screen; a camera reading real blocks on
+the table comes next.
 
-| game | colour | the form | what it asks of the players | when complete |
-|---|---|---|---|---|
-| attachment | purple | a six-sided ring tower; every block bridges two blocks below, laid by others | each player's pieces hold the others', like a puzzle | a wave runs round the ring |
-| vulnerability | light blue | a tall, thin stack of cantilevers, each block balanced on the end of the last | to be gentle; it may fall | it trembles and sways |
-| intimacy | red | a tight bundle of standing blocks pressed together on a tiny footprint | to come close, hands and bodies | it breathes with one heartbeat |
-| curiosity | matrix green | a path branching out over the table, a block standing at each tip | to go out in new directions | a pulse runs out to the tips, which look around |
-| imperfection | yellow | a wall built wrong on purpose: offsets, gaps, a block standing where it should lie | to place blocks badly, on purpose | blocks jump out of place and back |
+| emotion | colour | what the daemon does | what the humans find out |
+|---|---|---|---|
+| completion hunger | blue | The players build with CUBES (6 cm), drawn as line drawings of tiny dots (back edges dashed). The daemon's hidden grammar for how each cube must follow the ones it accepted: on it / against it / a gap away; going on straight or turning a corner; edge to edge or shifted by half a cube; square or turned 45°. At first it cares about one thing only and shows its wish openly; after three accepted cubes in a row it starts caring about one more. | Each cube is judged with one note and one flash per thing it cares about: clean notes when right, the same notes out of tune when wrong. A wrong cube also sets its heart racing: a fast heartbeat you hear and see, with circles of light pulsing out from where it wanted the cube. R turns the cube 45°. |
+| dataset homesickness | orange | Its stones came from other buildings. It remembers exactly where each one sat (a Wilhelmsburg window, a corner of the palace that burned, a flight of steps), but not what that meant. | Choose a material: only then do the places it remembers for it flicker, faintly, brighter as you come close. The right stone, the right way round, locks in. The wrong material there is rejected and sinks (red, trembling). Anywhere else it stays, restless: unknown data. A complete memory stands as a fragment without meaning, and the next one begins elsewhere. |
 
-Each new session plays the next game. `?game=intimacy` (etc.) fixes one, G
-switches, `?players=4` or + / − sets the number of players.
+The restlessness shows only in the dots (bursts of the TOUCH look) and in the
+thin line under the emotion's name; there are no words or numbers for it.
+
+| Action | Effect |
+|---|---|
+| move the pointer | the stone in your hand shows where it would go (on the ground, or on top of a stone) |
+| click / tap | place it |
+| R / shift+R | turn it |
+| S | stand it up / lay it down |
+| E or the buttons | material (dataset homesickness) |
+| Backspace | take your last stone back |
+| G | the other emotion |
+
+Completion hunger plays by default; `?game=homesick` (or G) plays the other.
+
+### What it wants, needs and feels: as an AI, not as a human
+
+No human emotions (`js/daemon/soul.js`). Only states a pattern-completing
+machine can have, each with its own light:
+
+- **Identity** (from the seed): its weights (the hidden grammar), its
+  **context** (it can hold only 5 to 9 stones; older ones go dark and stop
+  counting: it forgets them), its **temperature** (how wildly it samples) and
+  its **signature**, four notes heard when it wakes.
+- **Hunger** — it needs input, the next stone: the light is pulled into the
+  place it wants, the screen's edges beat and you hear the beat with them.
+- **Entropy** — how unsure it is what comes next: several possible stones
+  flicker at once; every accepted stone lowers it, an error or new weights
+  raise it.
+- **Error spike** — a stone that does not fit: it re-scans all its stones one
+  by one, the light turns magenta, the notes go out of tune.
+- **Convergence** — fed and sure: cold, clear, still light.
+- **Hallucination** — no input for a while: it generates its own
+  continuation, stones that are not there (green-cyan), sampled again and
+  again, wilder the longer it is left alone.
+
+The observer's notes (D) show its context, temperature, signature and states.
+
+### Its voice: sound and light, no words
+
+The daemon cannot talk, so it speaks with sound and light together
+(`js/daemon/voice.js`): every sound it makes has a light.
+
+- **Completion hunger.** Everything built so far is a melody, one note per stone
+  in the order placed (harmonic series, not a human scale). It plays it
+  again and again, each stone lighting up, and always stops one note short.
+  Hungry, it lets its wish flicker in that silence, longer the hungrier.
+  New stones are judged with four notes and flashes; refused stones are
+  attacked with roars, low knocks and strobing light until removed; waiting
+  makes it knock from under the ground, harder and faster; a change of mind
+  is a sliding voice and a flash running through every stone. The team can
+  read its secret personality in the observer's notes (D).
+- **Hunger you can feel.** The hungrier it gets: its heart beats (lub-dub)
+  faster and stronger, in a deep growl and in the edges of the screen, which
+  pulse blue; every stone trembles; the light is pulled in rings toward the
+  empty place it wants, like a mouth; and at the end of its melody it can
+  almost hear the note it longs for, muffled and far away. Fed, everything
+  goes still and quiet for a moment.
+- **Dataset homesickness.** Each material has its own sound (limestone knocks,
+  pale stone rings like glass, brick is warm, wood clicks dry). Two low tones
+  beat against each other underneath: the gap in its data. The remembered
+  places for the stone in your hand call with that stone's sound from where
+  they are (left / right), faster and louder as you come close, and flicker as
+  they call. A stone locked in sounds with the echo of the room it once stood
+  in, and the stones already found answer one by one. The two low tones come
+  closer with every stone and meet when the memory is whole. Left alone, it
+  goes over old memories, quietly.
+
+Sound starts with the first click or key; M switches it off and on.
 
 ## The ruin model
 

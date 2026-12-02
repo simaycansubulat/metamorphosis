@@ -153,7 +153,10 @@
   uniform sampler2D u_scene, u_prev;
   uniform vec3 u_ground, u_tcol;
   uniform vec2 u_px;
-  uniform float u_cell, u_time, u_burst, u_tamt;
+  uniform float u_cell, u_time, u_burst, u_tamt, u_parkReal;
+  uniform vec3 u_baseCol;
+  uniform vec2 u_beat;   // its heartbeat: x = phase (lub at 0.06), y = phase of the dub
+  uniform vec4 u_want;   // xy = a place on the screen; z = pull toward it (hunger, curiosity; < 0 shrinks away); w = rings running in (hunger)
   in vec2 v_uv;
   out vec4 outColor;
   float lumOf(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
@@ -163,7 +166,11 @@
   float lightOf(vec4 s) {
     if (isGuide(s.a)) return 0.55 + 0.4 * (0.5 + 0.5 * sin(u_time * 4.0));
     if (s.a > 0.75) return mix(0.16 + 0.55 * lumOf(s.rgb), 0.18 + 0.62 * lumOf(s.rgb), u_tamt);
-    if (s.a > 0.25) return clamp(length(s.rgb - u_ground) * 1.1 - 0.16, 0.0, 1.0) * 0.35 * (1.0 - 0.7 * u_tamt);
+    if (s.a > 0.25 && s.a < 0.29) return 0.0;              // the park: never feeds the glow or the threads (its points come below)   // the park: light points in the history, itself in the game
+    if (s.a > 0.25) {
+      float site = clamp((0.5 - s.a) / 0.2, 0.0, 1.0);      // the park's lines: a quiet map of light points
+      return max(clamp(length(s.rgb - u_ground) * 1.1 - 0.16, 0.0, 1.0) * 0.35 * (1.0 - 0.7 * u_tamt) * (1.0 - site), site * 0.28);
+    }
     return 0.0;
   }
   vec2 flow(vec2 p, float t) {
@@ -212,12 +219,39 @@
     v = max(v, (threads * grow * (1.1 + 0.5 * pulse + u_burst) + wisp) * smoke);
     // trails: last frame's light, blurred, drifting, fading like smoke
     vec2 fuv = (v_uv - 0.5) * 0.9985 + 0.5 + 0.0035 * flow(v_uv * aspect * 1.2, t * 1.6) + vec2(0.0, -0.0006);
+    // hunger: the light is pulled toward the empty place it wants, turning as it goes in
+    vec2 dw = (u_want.xy - v_uv) * aspect;
+    float dd = length(dw);
+    if (abs(u_want.z) > 0.001) {
+      vec2 inw = dw / max(dd, 1e-3);
+      vec2 pull = (inw + vec2(-inw.y, inw.x) * 0.6) * u_want.z * 0.006 * smoothstep(0.75, 0.05, dd) / aspect;
+      fuv -= pull;
+    }
     vec2 bl = u_px * 2.0;
     float pv = (texture(u_prev, fuv).a * 2.0 + texture(u_prev, fuv + vec2(bl.x, 0.0)).a + texture(u_prev, fuv - vec2(bl.x, 0.0)).a
               + texture(u_prev, fuv + vec2(0.0, bl.y)).a + texture(u_prev, fuv - vec2(0.0, bl.y)).a) / 6.0;
     v = max(v, pv * mix(0.95, 0.91, u_tamt) - 0.008);
+    // and rings of light run in toward it, faster the hungrier it is: a mouth
+    // its heartbeat: every beat sends a circle of light out from the place it wants (lub, then dub)
+    float beatV = 0.0;
+    if (u_want.w > 0.001) {
+      float rough = 0.9 + 0.3 * snoise(vec2(atan(dw.y, dw.x) * 3.0, t));
+      for (int b = 0; b < 2; b++) {
+        float age = fract(u_beat.x - (b == 0 ? 0.06 : u_beat.y));   // lub, then dub (its phase from voice.js)
+        if (age > 0.75) continue;
+        float r = 0.02 + age * (b == 0 ? 0.62 : 0.42), w = 0.01 + age * 0.035;
+        float q = (dd - r) / w, fade = 1.0 - age / 0.75;
+        float band = exp(-q * q) * fade * fade * (b == 0 ? 1.0 : 0.7);
+        beatV = max(beatV, band * u_want.w * rough * 1.3);
+      }
+      v = max(v, beatV);
+    }
     // grain: every grain of the screen is lit or not, more often where there is more light
-    float gate = smoothstep(0.04, 0.12, max(reach, pv));
+    // the blocks' lines: read sharp, at this very pixel, not blurred, so they stay fine lines of dots
+    vec4 c0 = texture(u_scene, v_uv);
+    float crisp = (c0.a > 0.77 && c0.a < 0.83) ? mix(0.25, 0.95, lumOf(c0.rgb)) : (isGuide(c0.a) ? 1.0 : 0.0);
+    v = max(v, crisp);
+    float gate = smoothstep(0.04, 0.12, max(max(max(reach, pv), beatV), crisp));   // the heartbeat's circles light even empty ground
     vec2 g = floor(gl_FragCoord.xy / u_cell);
     float n = hash12(g + vec2(floor(t * 20.0) * 17.0, floor(t * 20.0) * 31.0));
     float haze = (0.05 + 0.08 * (0.5 + 0.5 * snoise(vec2(t * 0.05, 3.0))) + 0.3 * u_burst * smoothstep(0.0, 0.25, reach)) * smoothstep(0.06, 0.3, reach);
@@ -230,6 +264,17 @@
     vec3 grain = mix(base, hue * vec3(1.0, 0.82, 0.7), clamp(hot * 1.5, 0.0, 1.0));
     float sv = clamp((v - 0.045) / 0.955, 0.0, 1.0) * gate;
     vec3 col = grain * (on * lvl * 0.78 + sv * 0.32 + guide * 0.25);
+    col += grain * solid * clamp(v * 1.4, 0.0, 1.0) * (0.6 + 0.3 * pulse) * u_tamt;   // in the game its pieces shine: a soft light behind their points
+    if (c0.a > 0.25 && c0.a < 0.29) {
+      // the history: the bare park as quiet, still points (its relief); the game: the real park under the light
+      float pk = clamp((lumOf(c0.rgb) - 0.06) * 2.2, 0.0, 1.0) * (1.0 - u_parkReal);  // contours dense, lit slopes some, the rest sparse
+      float on2 = step(hash12(g * 1.31 + vec2(7.0, floor(t * 6.0) * 3.0)), pk * pk * (0.7 + 0.25 * u_tamt));
+      col += mix(vec3(0.8, 0.84, 0.9), u_baseCol, u_tamt) * on2 * (0.1 + 0.22 * pk);
+      // the game: the real park, but only as sparse coloured points of its photo (no picture), quiet behind the pieces
+      float lp = clamp(lumOf(c0.rgb) * 2.4, 0.0, 1.0);
+      float on3 = step(hash12(g * 0.917 + vec2(13.0, floor(t * 4.0) * 5.0)), 0.03 + 0.17 * lp * lp);
+      col += normalize(c0.rgb + 0.02) * 0.75 * on3 * (0.15 + 0.4 * lp) * u_parkReal * (1.0 - 0.6 * clamp(on * lvl + sv, 0.0, 1.0));
+    }
     outColor = vec4(col, v);
   }`;
   const COPY_FS = HEAD + `
@@ -256,17 +301,23 @@
   uniform mat4 u_viewProj;
   uniform sampler2D u_surface;
   uniform float u_aspect;
+  uniform sampler2D u_height;   // the park's terrain (site.js), world units
+  uniform float u_siteAmt, u_palUp;
   out vec2 v_uv;
   out vec3 v_world;
+  vec2 heightUV(vec2 uv) { vec2 n = vec2(textureSize(u_height, 0)); return (vec2(uv.x, 1.0 - uv.y) * (n - 1.0) + 0.5) / n; }
+  uniform float u_objUp;
+  float siteH(vec2 uv) { vec3 t = textureLod(u_height, heightUV(uv), 0.0).rgb; return (t.r + t.g * u_palUp + t.b * u_objUp) * u_siteAmt; }
   void main() {
-    float h = textureLod(u_surface, a_uv, 1.5).a * ${RELIEF};
+    float h = textureLod(u_surface, a_uv, 1.5).a * ${RELIEF} + siteH(a_uv);
     vec3 p = vec3(a_uv.x * u_aspect - 0.5 * u_aspect, h, 0.5 - a_uv.y);
     v_uv = a_uv; v_world = p;
     gl_Position = u_viewProj * vec4(p, 1.0);
   }`;
 
   const BOARD_FS = HEAD + RUIN.shaders.NOISE + SCENE + `
-  uniform sampler2D u_surface, u_marks;
+  uniform sampler2D u_surface, u_marks, u_site, u_height, u_aerial, u_relief;
+  uniform float u_siteAmt, u_palUp, u_hasAerial, u_objUp, u_topo, u_base;
   uniform vec3 u_inkEdge, u_ink, u_fog, u_eye, u_ground;
   in vec2 v_uv;
   in vec3 v_world;
@@ -346,6 +397,58 @@
     vec3 n = normalize(vec3(-(hR - hL) * k / (3.0 * tx.x * u_aspect), 1.0, (hU - hD) * k / (3.0 * tx.y)));
     col *= 1.0 + (dot(n, u_light) - u_light.y) * 0.8 * show;
 
+    // the real site: Park an der Ilm, its slopes lit by the same light, its lines drawn on it
+    float siteLine = 0.0;
+    if (u_siteAmt > 0.001) {
+      vec2 hn = vec2(textureSize(u_height, 0));
+      vec2 huv = (vec2(v_uv.x, 1.0 - v_uv.y) * (hn - 1.0) + 0.5) / hn;
+      vec2 ht = 1.0 / hn;
+      vec3 hw = vec3(1.0, u_palUp, u_objUp);
+      vec2 gLR = vec2(dot(texture(u_height, huv - vec2(ht.x, 0.0)).rgb, hw), dot(texture(u_height, huv + vec2(ht.x, 0.0)).rgb, hw));
+      vec2 gNS = vec2(dot(texture(u_height, huv - vec2(0.0, ht.y)).rgb, hw), dot(texture(u_height, huv + vec2(0.0, ht.y)).rgb, hw));
+      vec2 step = vec2(u_aspect, 1.0) / (hn - 1.0) * 2.0;
+      vec3 tn = normalize(vec3(-(gLR.y - gLR.x) / step.x, 1.0, -(gNS.y - gNS.x) / step.y));
+      float sun = clamp(dot(tn, u_light), 0.0, 1.0);
+      vec4 st = texture(u_site, v_uv);
+      if (u_hasAerial > 0.5) {
+        // the park as it is: the aerial photo on its own terrain, lit by the same sun; the contours drawn faintly over it
+        vec3 ph = texture(u_aerial, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;   // the photo: its first row is the far side
+        vec3 park = ph * (0.35 + 0.95 * sun) * vec3(1.02, 1.0, 0.97);
+        // in the history (old style) only the bare ground's relief, as quiet light: the topography
+        float inPark = smoothstep(0.01, 0.06, dot(ph, vec3(0.33)));
+        // the history: the park's real relief (2 m), its slopes in light and shade, the contours, the Ilm as a band of light
+        vec3 rf = texture(u_relief, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
+        rf.g = texture(u_relief, v_uv).g;      // the baked water band is mirrored north-south
+        float relief = smoothstep(0.3, 0.85, rf.r) * 0.5 + pow(sun, 4.0) * 0.1;   // lit slopes bright, shaded ones dark
+        float bare = (relief + st.a * 0.45) * rf.b + rf.g * 0.8;
+        // the game: its topography as contour lines (1 m, every fifth stronger), so the slopes can be read
+        float hc = dot(texture(u_height, huv).rgb, hw) / 0.006, fwc = max(fwidth(hc), 1e-4);
+        float cl = 1.0 - clamp(abs(fract(hc - 0.5) - 0.5) / (fwc * 1.2), 0.0, 1.0);
+        float c5 = 1.0 - clamp(abs(fract(hc / 5.0 - 0.5) - 0.5) * 5.0 / (fwc * 1.6), 0.0, 1.0);
+        float hn01 = clamp((hc * 0.006 + 0.08) / 0.14, 0.0, 1.0);
+        float gb;
+        if (u_base < 1.5) gb = bare * 0.55 + (cl * 0.55 + c5 * 0.6) * rf.b + rf.g * 0.4;                 // 1 contour lines + relief
+        else if (u_base < 2.5) gb = (cl * 0.35 + c5 * 0.75) * rf.b + rf.g * 0.5;                          // 2 contours only, sparse dots
+        else if (u_base < 3.5) gb = (pow(relief * 1.6, 1.6) * 0.9 + 0.04) * rf.b + rf.g * 0.6;           // 3 relief stipple, no lines
+        else if (u_base < 4.5) gb = ((floor(hn01 * 9.0) / 9.0) * 0.55 + 0.08 + cl * 0.25) * rf.b + rf.g * 0.35;   // 4 height bands
+        else if (u_base > 5.5) gb = 0.0;                                                                   // 6 the scan (cloud.js) stands in for it
+        else {                                                                                             // 5 wire grid draped on the ground
+          vec2 gq = v_uv * vec2(u_aspect, 1.0) * 70.0; vec2 gw = fwidth(gq);
+          vec2 gl2 = 1.0 - clamp(abs(fract(gq - 0.5) - 0.5) / (gw * 1.2), 0.0, 1.0);
+          gb = max(gl2.x, gl2.y) * 0.7 * rf.b + rf.g * 0.5 + relief * 0.15 * rf.b;
+        }
+        bare = mix(bare, gb, u_topo);
+        park = mix(vec3(bare), park, u_objUp);
+        park = mix(park, st.rgb, st.a * 0.6);
+        col = mix(col, park, u_siteAmt);
+        siteLine = -u_siteAmt;           // marks the park for the TOUCH pass: shown as it is, not as points
+      } else {
+        col *= 1.0 + (sun - u_light.y) * 3.0 * u_siteAmt;
+        col = mix(col, st.rgb, st.a * u_siteAmt);
+        siteLine = st.a * u_siteAmt;
+      }
+    }
+
     // what the daemon left on the ground: grit of the ruin, footprints, paint
     vec2 mj = v_uv + 0.0012 * vec2(snoise(v_uv * 90.0), snoise(v_uv * 90.0 + 4.0));
     vec4 mk = texture(u_marks, mj);
@@ -353,7 +456,7 @@
     col = mix(col, mk.rgb, clamp(mk.a * tooth, 0.0, 1.0));
 
     // the pieces' shadows bleed into the linen like soot
-    vec3 gp = vec3(v_world.x, 0.0, v_world.z) + 0.0035 * vec3(snoise(v_uv * 46.0), 0.0, snoise(v_uv * 46.0 + 7.3));
+    vec3 gp = vec3(v_world.x, v_world.y, v_world.z) + 0.0035 * vec3(snoise(v_uv * 46.0), 0.0, snoise(v_uv * 46.0 + 7.3));
     float lit = shadowAt(gp, 0.0015, 2.5 + 2.0 * (fbm(v_uv * 12.0) * 0.5 + 0.5));
     float soot = 0.85 + 0.3 * fbm(v_uv * 22.0 + 3.0);
     float dark = (1.0 - lit) * 0.55 * soot + (1.0 - ao) * 0.7;
@@ -363,8 +466,13 @@
 
     // no edge, no slab: the ground simply continues
     vec2 ed = min(v_uv, 1.0 - v_uv) * vec2(u_aspect, 1.0);
-    col = mix(u_ground, col, smoothstep(0.0, 0.1, min(ed.x, ed.y)));
-    outColor = vec4(col, 0.5);                      // alpha 0.5: ground (read by the TOUCH pass)
+    float edgeK = smoothstep(0.0, 0.1, min(ed.x, ed.y));
+    if (siteLine < 0.0) {                                 // the park: its edge sinks into the dark; alpha 0.26-0.29 marks it for the TOUCH pass
+      outColor = vec4(col * edgeK, 0.27);
+      return;
+    }
+    col = mix(u_ground, col, edgeK);
+    outColor = vec4(col, 0.5 - 0.2 * siteLine * edgeK);   // alpha 0.3-0.5: ground, lower where the site's lines are drawn (read by the TOUCH pass)
   }`;
 
   /* a piece of the daemon's body (or the board's edge) */
@@ -376,7 +484,7 @@
   uniform mat4 u_viewProj;
   uniform vec3 u_anchor, u_scale;
   uniform float u_yaw, u_seed, u_shake, u_time;
-  out vec3 v_world, v_nrm, v_bary, v_crease;
+  out vec3 v_world, v_nrm, v_bary, v_crease, v_lp;
   void main() {
     float c = cos(u_yaw), s = sin(u_yaw);
     vec3 lp = a_pos * u_scale;
@@ -385,18 +493,20 @@
     v_nrm = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
     vec3 wp = u_anchor + rp;
     wp.xz += vec2(sin(u_time * 41.0 + u_seed * 9.0), cos(u_time * 37.0 + u_seed * 5.0)) * u_shake * 0.0012 * step(0.001, wp.y);
-    v_world = wp; v_bary = a_bary; v_crease = a_crease;
+    v_world = wp; v_bary = a_bary; v_crease = a_crease; v_lp = a_pos;
     gl_Position = u_viewProj * vec4(wp, 1.0);
   }`;
 
   const PIECE_FS = HEAD + RUIN.shaders.NOISE + SCENE + `
   uniform sampler2D u_surface, u_will;
   uniform vec4  u_gridRect;
-  uniform float u_burn, u_guide;
+  uniform float u_burn, u_guide, u_line, u_dim, u_glow;
+  uniform vec3 u_box;   // the piece's size (for the outline of a glowing piece)
   uniform float u_seed, u_g, u_mode, u_tint;   // mode: 0 piece · 1 the old ruin · 2 board edge; tint (ruin): 0 stone · 1 pale · 2 brick · 3 mortar
   uniform int   u_self;
   uniform vec3  u_paperDeep, u_cream, u_ink, u_inkEdge, u_signal, u_washA, u_washB, u_tissue, u_fog, u_eye;
-  in vec3 v_world, v_nrm, v_bary, v_crease;
+  uniform float u_fogS, u_siteReal;
+  in vec3 v_world, v_nrm, v_bary, v_crease, v_lp;
   out vec4 outColor;
   vec2 mirror(vec2 uv) { return 1.0 - abs(1.0 - mod(uv, 2.0)); }
   void main() {
@@ -418,7 +528,7 @@
       vec3 c = u_paperDeep * 0.55 * (0.82 + 0.18 * max(ndl, 0.0));
       c *= 0.94 + 0.1 * fbm(wp.xy * 30.0 + wp.zy * 30.0);
       c = mix(c, u_ink, line * 0.6);
-      outColor = vec4(mix(c, u_fog, smoothstep(1.6, 4.5, distance(wp, u_eye)) * 0.45), 1.0);
+      outColor = vec4(mix(c, u_fog, smoothstep(1.6, 4.5, distance(wp, u_eye) * u_fogS) * 0.45), 1.0);
       return;
     }
 
@@ -548,9 +658,55 @@
     // worn arrises: the sharp folds catch light, with only a fine dark seam
     col = mix(col, col * 1.18 + 0.03, line * 0.5);
     col = mix(col, u_ink, line * 0.22);
-    col = mix(col, u_fog, smoothstep(1.6, 4.5, distance(wp, u_eye)) * 0.45);
-    if (u_guide > 0.5) { outColor = vec4(vec3(0.95), 0.9); return; }     // the next piece to place: alpha 0.9 marks it
-    outColor = vec4(col, 1.0);
+    col = mix(col, u_fog, smoothstep(1.6, 4.5, distance(wp, u_eye) * u_fogS) * 0.45);
+    if (u_guide > 0.5 && max(v_crease.x, max(v_crease.y, v_crease.z)) < 0.5) { outColor = vec4(vec3(0.95), 0.9); return; }   // a star wish: it glows whole
+    if (u_guide > 0.5 || u_line > 0.5) {
+      // a block drawn as lines, like a sketch: only its sharp folds (its edges, its chipped
+      // corners), wobbling a little, as if by hand; the folds at the back, seen through it, dashed
+      float ln = 0.0;
+      for (int k = 0; k < 3; k++) {
+        if (v_crease[k] < 0.5) continue;
+        float d = v_bary[k] / max(bw[k], 1e-5);
+        ln = max(ln, 1.0 - smoothstep(wob * 0.8, wob * 1.5, d));
+      }
+      if (ln < 0.35) discard;
+      if (!gl_FrontFacing && fract(dot(wp, vec3(0.71, 0.5, 0.49)) / 0.011) > 0.5) discard;
+      if (u_guide > 0.5) { outColor = vec4(vec3(0.95), 0.9); return; }      // glowing: alpha 0.9 marks it for the TOUCH pass
+      outColor = vec4(vec3(u_tint > 2.5 ? 0.32 : 0.82), 0.8);              // a placed stone (dark once forgotten)
+      return;
+    }
+    col = mix(col, vec3(0.78 + 0.2 * max(dot(n, u_light), 0.0)), u_glow * 0.8);   // the players' pebbles: pale, so they read as a dense mass of light points
+    col *= 1.0 - 0.8 * u_dim;                                              // forgotten: out of its memory, dark
+    outColor = vec4(col, u_mode > 0.5 && u_mode < 1.5 && u_siteReal > 0.5 ? 0.27 : 1.0);   // the history's stones: shown as real stone in the park (TOUCH)
+  }`;
+
+  /* the hunger's pieces, made only of light: each node a cloud of breathing points
+   * gathered along its knot and its four tendrils (scene.drawSparks) */
+  const SPARK_VS = HEAD + `
+  layout(location = 0) in vec4 a_p;      // world x, y, z, seed
+  layout(location = 1) in vec4 a_c;      // colour, size
+  uniform mat4 u_viewProj;
+  uniform float u_px, u_time;
+  out vec3 v_c;
+  out float v_tw;
+  void main() {
+    float sd = a_p.w;
+    vec3 drift = 0.0007 * vec3(sin(u_time * (0.7 + sd) + sd * 40.0), sin(u_time * (0.9 + sd * 0.7) + sd * 17.0), cos(u_time * (0.8 + sd * 0.5) + sd * 29.0));
+    gl_Position = u_viewProj * vec4(a_p.xyz + drift, 1.0);
+    gl_PointSize = clamp(a_c.w * u_px / gl_Position.w, 1.0, 2.6);
+    v_tw = 0.8 + 0.2 * sin(u_time * (2.0 + sd * 5.0) + sd * 80.0);   // each point twinkles on its own
+    v_c = a_c.rgb;
+  }`;
+  const SPARK_FS = HEAD + `
+  in vec3 v_c;
+  in float v_tw;
+  out vec4 outColor;
+  void main() {
+    vec2 q = gl_PointCoord * 2.0 - 1.0;
+    float r = dot(q, q);
+    if (r > 1.0) discard;
+    float a = (1.0 - smoothstep(0.55, 1.0, r)) * v_tw;   // tiny matte dots, not glowing blobs
+    outColor = vec4(v_c * a, a);
   }`;
 
   /* the ruin's dust: soft grains of stone, drifting (growth.dust) */
@@ -609,6 +765,7 @@
   }`;
   const RUINM_FS = HEAD + RUIN.shaders.NOISE + SCENE + `
   uniform vec3 u_fog, u_eye;
+  uniform float u_fogS, u_siteReal;
   in vec3 v_world, v_nrm, v_col;
   in float v_plant, v_fresh;
   out vec4 outColor;
@@ -630,8 +787,8 @@
     float sh = shadowAt(wp + n * 0.002, 0.0015, 1.4);
     float lit = 0.62 + 0.55 * ndl * sh + 0.08 * n.y;
     col *= lit;
-    col = mix(col, u_fog, smoothstep(1.6, 4.5, distance(wp, u_eye)) * 0.45);
-    outColor = vec4(col, 1.0);
+    col = mix(col, u_fog, smoothstep(1.6, 4.5, distance(wp, u_eye) * u_fogS) * 0.45);
+    outColor = vec4(col, u_siteReal > 0.5 ? 0.27 : 1.0);   // the ruin's model: real stone in the real park
   }`;
 
   /* the ruin's ivy: lobed leaves and vine stems, one instanced quad each (growth.ivy) */
@@ -663,6 +820,7 @@
   }`;
   const IVY_FS = HEAD + RUIN.shaders.NOISE + SCENE + `
   uniform vec3 u_fog, u_eye;
+  uniform float u_fogS, u_siteReal;
   in vec2 v_q;
   in vec3 v_n, v_world;
   in float v_kind, v_shade, v_gone;
@@ -694,8 +852,8 @@
     vec3 h = normalize(u_light + normalize(u_eye - v_world));
     float spec = pow(max(dot(n, h), 0.0), 40.0) * 0.25 * sh * step(v_kind, 0.5);   // waxy shine
     col = col * lit + spec;
-    col = mix(col, u_fog, smoothstep(1.6, 4.5, distance(v_world, u_eye)) * 0.45);
-    outColor = vec4(col, 1.0);
+    col = mix(col, u_fog, smoothstep(1.6, 4.5, distance(v_world, u_eye) * u_fogS) * 0.45);
+    outColor = vec4(col, u_siteReal > 0.5 ? 0.27 : 1.0);   // its ivy, too
   }`;
 
   /* ------------------------------------------------------------ meshes */
@@ -714,22 +872,151 @@
     ball:  () => ({ top: 1, tp: 1, tip: 0, bend: 0, bulge: 0, jit: 0, corner: 0, f: 1 }),
     // a squared masonry stone (the ruin's wall): crisp, flat-faced, only lightly worn
     block: () => ({ top: 1, tp: 1, tip: 0, bend: 0, bulge: 0.1, jit: 0.08, corner: 0.35, f: 22 }),
+    // an organic pebble (the hunger's pieces, like the magnets): soft, swollen, lopsided, never a box
+    pebble: (r) => ({ top: r.float(0.6, 0.85), tp: 1.3, tip: r.float(0.1, 0.25), bend: r.float(-0.25, 0.25), bulge: r.float(0.32, 0.45), jit: 0.2, corner: r.float(0.6, 0.9), f: 9 }),
   };
 
+  /* the hunger's piece: a four-armed star like the magnet connectors (organic, spiky):
+   * a swollen knot in the middle, four horns lying on the ground, curving up a little
+   * towards their tips, which sit exactly on the arm's axis (where the next piece joins),
+   * and a short spike rising from the knot. Local frame: centred, base at y = 0. */
+  function starGeometry(size, seed) {
+    const rng = new RUIN.Random(seed >>> 0);
+    const R = size[0] / 2, H = size[1];
+    const P = [], tris = [], axis = [];
+    const ring = 8, steps = 12;
+    const tube = (path, rad, cap) => {
+      const base = P.length / 3;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps, c = path(t), c2 = path(Math.min(1, t + 0.02)), c1 = path(Math.max(0, t - 0.02));
+        let f = V.norm(V.sub(c2, c1));
+        const up = Math.abs(f[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+        const sv = V.norm(V.cross(f, up)), uv = V.cross(sv, f);
+        const r = rad(t);
+        for (let k = 0; k < ring; k++) {
+          const a = (k / ring) * Math.PI * 2;
+          const q = V.add(c, V.add(V.mul(sv, Math.cos(a) * r), V.mul(uv, Math.sin(a) * r * 0.8)));
+          P.push(q[0], Math.max(0, q[1]), q[2]);
+        }
+      }
+      for (let i = 0; i < steps; i++) for (let k = 0; k < ring; k++) {
+        const a0 = base + i * ring + k, a1 = base + i * ring + (k + 1) % ring, b0 = a0 + ring, b1 = a1 + ring;
+        const mid = path((i + 0.5) / steps);
+        tris.push([a0, b0, b1], [a0, b1, a1]); axis.push(mid, mid);
+      }
+      if (cap) {   // the tip closes in a point
+        const tip = path(1), ti = P.length / 3;
+        P.push(tip[0], Math.max(0, tip[1]), tip[2]);
+        for (let k = 0; k < ring; k++) { tris.push([base + steps * ring + k, ti, base + steps * ring + (k + 1) % ring]); axis.push(path(0.97), path(0.97)); }
+      }
+    };
+    const knotY = H * 0.42;
+    for (let k = 0; k < 4; k++) {
+      const ang = (k / 4) * Math.PI * 2, dx = Math.cos(ang), dz = -Math.sin(ang);
+      const lift = rng.float(0.25, 0.6) * H, sway = rng.float(-0.12, 0.12) * R, thick = rng.float(0.2, 0.26) * R;
+      tube((t) => {
+        const r = t * R * 0.985;
+        const y = knotY * (1 - t) + lift * Math.sin(t * Math.PI * 0.85) + 0.18 * H * t;   // curving up, then down to its tip
+        const side = sway * Math.sin(t * Math.PI);
+        return [dx * r - dz * side, y, dz * r + dx * side];
+      }, (t) => thick * Math.pow(1 - t, 1.25) * (1 + 0.35 * Math.exp(-t * 9)) + R * 0.012, true);
+    }
+    // the knot: a short, fat tube standing up, with a spike on top
+    const kr = R * rng.float(0.26, 0.32);
+    tube((t) => [0, t * H * 1.25, 0], (t) => kr * (1 - 0.85 * Math.pow(t, 1.6)) * (1 + 0.15 * Math.sin(t * 6)) + R * 0.01, true);
+    const normals = tris.map(([a1, b1, c1], f) => {
+      const A = [P[a1 * 3], P[a1 * 3 + 1], P[a1 * 3 + 2]], B = [P[b1 * 3], P[b1 * 3 + 1], P[b1 * 3 + 2]], C = [P[c1 * 3], P[c1 * 3 + 1], P[c1 * 3 + 2]];
+      let n = V.norm(V.cross(V.sub(B, A), V.sub(C, A)));
+      const m = V.sub([(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3], axis[f]);
+      if (V.dot(n, m) < 0) n = V.mul(n, -1);
+      return n;
+    });
+    const n = tris.length * 3;
+    const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), bary = new Float32Array(n * 3), cr = new Float32Array(n * 3);
+    tris.forEach((t, f) => {
+      for (let k = 0; k < 3; k++) {
+        const o = (f * 3 + k) * 3;
+        pos.set([P[t[k] * 3], P[t[k] * 3 + 1], P[t[k] * 3 + 2]], o);
+        nrm.set(normals[f], o);
+        bary[o + k] = 1;
+      }
+    });
+    return { pos, nrm, bary, cr, count: n };
+  }
+
+  /* the hunger's node: a soft knot with four thin, wavering tendrils in space (tetrahedral:
+   * one down, three rising 19.5°; parity B turned the other way). Each tendril ends exactly
+   * at its arm's tip, where the next node touches. Centred on the node (y = 0 is its centre). */
+  function tetraGeometry(size, seed, flip) {
+    const rng = new RUIN.Random(seed >>> 0);
+    const R = size[0] / 2, sgn = flip ? -1 : 1, EL = Math.asin(1 / 3);
+    const dirs = [[0, -1, 0], ...[0, 1, 2].map((k) => { const a = k * Math.PI * 2 / 3 + Math.PI / 6; return [Math.cos(a) * Math.cos(EL), Math.sin(EL), -Math.sin(a) * Math.cos(EL)]; })].map((d) => d.map((v) => v * sgn));
+    const P = [], tris = [], axis = [];
+    const ring = 7, steps = 10;
+    const tube = (path, rad) => {
+      const base = P.length / 3;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps, c = path(t), f = V.norm(V.sub(path(Math.min(1, t + 0.02)), path(Math.max(0, t - 0.02))));
+        const up = Math.abs(f[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+        const sv = V.norm(V.cross(f, up)), uv = V.cross(sv, f), r = rad(t);
+        for (let k = 0; k < ring; k++) { const a = (k / ring) * Math.PI * 2; const q = V.add(c, V.add(V.mul(sv, Math.cos(a) * r), V.mul(uv, Math.sin(a) * r))); P.push(q[0], q[1], q[2]); }
+      }
+      for (let i = 0; i < steps; i++) for (let k = 0; k < ring; k++) {
+        const a0 = base + i * ring + k, a1 = base + i * ring + (k + 1) % ring, mid = path((i + 0.5) / steps);
+        tris.push([a0, a0 + ring, a1 + ring], [a0, a1 + ring, a1]); axis.push(mid, mid);
+      }
+      const tip = path(1), ti = P.length / 3; P.push(tip[0], tip[1], tip[2]);
+      for (let k = 0; k < ring; k++) { tris.push([base + steps * ring + k, ti, base + steps * ring + (k + 1) % ring]); axis.push(path(0.95), path(0.95)); }
+    };
+    for (const d of dirs) {
+      const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const s1 = V.norm(V.cross(d, up)), s2 = V.cross(s1, d);
+      const w1 = rng.float(-0.18, 0.18) * R, w2 = rng.float(-0.18, 0.18) * R, th = rng.float(0.13, 0.19) * R;
+      tube((t) => V.add(V.mul(d, t * R), V.add(V.mul(s1, w1 * Math.sin(t * Math.PI)), V.mul(s2, w2 * Math.sin(t * Math.PI * 2) * 0.5))),
+        (t) => th * Math.pow(1 - t, 1.3) * (1 + 0.6 * Math.exp(-t * 7)) + R * 0.012);
+    }
+    // the knot: a lumpy little sphere
+    const kr = R * rng.float(0.24, 0.3), la = 7, lo = 10, kb = P.length / 3;
+    const bump = [rng.float(0, 6), rng.float(0, 6), rng.float(0, 6)];
+    for (let i = 0; i <= la; i++) for (let j = 0; j < lo; j++) {
+      const th = (i / la) * Math.PI, ph = (j / lo) * Math.PI * 2, n = [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
+      const r = kr * (1 + 0.18 * Math.sin(n[0] * 3 + bump[0]) * Math.sin(n[1] * 3 + bump[1]) + 0.12 * Math.sin(n[2] * 4 + bump[2]));
+      P.push(n[0] * r, n[1] * r, n[2] * r);
+    }
+    for (let i = 0; i < la; i++) for (let j = 0; j < lo; j++) {
+      const a = kb + i * lo + j, b = kb + i * lo + (j + 1) % lo;
+      tris.push([a, a + lo, b + lo], [a, b + lo, b]); axis.push([0, 0, 0], [0, 0, 0]);
+    }
+    const normals = tris.map(([a1, b1, c1], f) => {
+      const A = [P[a1 * 3], P[a1 * 3 + 1], P[a1 * 3 + 2]], B = [P[b1 * 3], P[b1 * 3 + 1], P[b1 * 3 + 2]], C = [P[c1 * 3], P[c1 * 3 + 1], P[c1 * 3 + 2]];
+      let n = V.norm(V.cross(V.sub(B, A), V.sub(C, A)));
+      if (V.dot(n, V.sub([(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3], axis[f])) < 0) n = V.mul(n, -1);
+      return n;
+    });
+    const n = tris.length * 3;
+    const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), bary = new Float32Array(n * 3), cr = new Float32Array(n * 3);
+    tris.forEach((t, f) => { for (let k = 0; k < 3; k++) { const o = (f * 3 + k) * 3; pos.set([P[t[k] * 3], P[t[k] * 3 + 1], P[t[k] * 3 + 2]], o); nrm.set(normals[f], o); bary[o + k] = 1; } });
+    return { pos, nrm, bary, cr, count: n };
+  }
+
+  const isSpark = (p) => p.kind === 'tetraA' || p.kind === 'tetraB';
+
   function pieceGeometry(kind, size, seed) {
+    if (kind === 'star') return starGeometry(size, seed);
+    if (kind === 'tetraA' || kind === 'tetraB') return tetraGeometry(size, seed, kind === 'tetraB');
     const rng = new RUIN.Random(seed >>> 0);
     const noise = RUIN.createNoise3D(rng);
     const K = KINDS[kind](rng);
     const box = kind === 'box';
     const [sx, sy, sz] = size;
     // fine enough for chips and grain to read as stone, not as a block
-    const seg = (d) => (kind === 'ball' ? 7 : box ? 1 : Math.max(2, Math.min(14, Math.round(d / 0.011))));
+    const seg = (d) => (kind === 'ball' ? 7 : box ? 1 : kind === 'pebble' ? 7 : Math.max(2, Math.min(14, Math.round(d / 0.011))));
     const nx = seg(sx), ny = seg(sy), nz = seg(sz);
     const md = Math.min(sx, sy, sz);
     const tipX = rng.float(-1, 1) * K.tip * 0.4, tipZ = rng.float(-1, 1) * K.tip * 0.4;
 
     // every stone has its own character
-    const style = kind === 'block' ? 'masonry' : rng.pick(['ashlar', 'ashlar', 'rubble', 'weathered', 'split', 'split']);
+    const style = kind === 'block' ? 'masonry' : kind === 'pebble' ? 'weathered' : rng.pick(['ashlar', 'ashlar', 'rubble', 'weathered', 'split', 'split']);
     const amp = { masonry: 0.13, ashlar: 0.05, rubble: 0.14, weathered: 0.1, split: 0.07 }[style] * md;
     const nChips = { masonry: rng.int(2, 6), ashlar: rng.int(3, 6), rubble: rng.int(9, 15), weathered: rng.int(4, 8), split: rng.int(5, 9) }[style];
     const squash = style === 'masonry' ? [1, 1] : [rng.float(0.86, 1.12), rng.float(0.86, 1.12)];     // uneven section
@@ -842,6 +1129,16 @@
       this.progBoard = renderer.program(BOARD_VS, BOARD_FS);
       this.progPiece = renderer.program(PIECE_VS, PIECE_FS);
       this.progDust = renderer.program(DUST_VS, DUST_FS);
+      this.progSpark = renderer.program(SPARK_VS, SPARK_FS);
+      this.cloud = RUIN.ParkCloud ? new RUIN.ParkCloud(this, renderer) : null;   // the park as a scan (cloud.js)
+      this.sparkVAO = gl.createVertexArray();
+      gl.bindVertexArray(this.sparkVAO);
+      this.sparkBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkBuf);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+      gl.bindVertexArray(null);
+      this.sparkShapes = new Map();
       this.progIvy = renderer.program(IVY_VS, IVY_FS);
       this.progRuinM = renderer.program(RUINM_VS, RUINM_FS);
       this.progRuinMDepth = renderer.program(RUINM_VS, DEPTH_FS);
@@ -868,7 +1165,7 @@
       gl.bindVertexArray(null);
       this.emptyVAO = gl.createVertexArray();
 
-      const g = gridMesh(240, 160);
+      const g = gridMesh(900, 590);   // fine enough for the park's trees and houses (site.js)
       this.boardVAO = gl.createVertexArray();
       gl.bindVertexArray(this.boardVAO);
       this.buffer(gl.ARRAY_BUFFER, g.uv);
@@ -971,6 +1268,61 @@
       gl.bindTexture(gl.TEXTURE_2D, this.ruinTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, 3, gl.RGBA, gl.FLOAT, R.state);
       return true;
+    }
+
+    /** the real site under the board (site.js): its map and its terrain, uploaded once */
+    syncSite() {
+      const gl = this.gl, S = this.site;
+      if (this.siteTex && S && S.surface && !this.aerialTex) {
+        // the full surface arrived: terrain + trees + houses (r) and today's Schloss (g), and the aerial photo
+        const F = S.surface;
+        gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, F.w, F.h, 0, gl.RGBA, gl.FLOAT, F.rg);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, F.aerial);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+        if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+        this.aerialTex = t;
+        const rt = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, rt);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, F.relief);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        this.reliefTex = rt;
+        return;
+      }
+      if (this.siteTex) return;
+      const tex = (minF) => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minF);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return t;
+      };
+      this.siteTex = tex(gl.LINEAR_MIPMAP_LINEAR);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      if (S && S.ok) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, S.canvas);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.heightTex = tex(gl.LINEAR);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      if (S && S.ok) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, S.g.nx, S.g.nz, 0, gl.RED, gl.FLOAT, S.h);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, 1, 1, 0, gl.RED, gl.FLOAT, new Float32Array(1));
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     }
 
     /** the marks the daemon leaves on the ground (life.js draws them on a canvas) */
@@ -1089,8 +1441,10 @@
         // left alone, it turns very slowly around its body
         c.yawT += dt * 0.012;
       }
-      c.yaw += (c.yawT - c.yaw) * k; c.pitch += (c.pitchT - c.pitch) * k; c.dist += (c.distT - c.dist) * k;
-      for (let i = 0; i < 3; i++) c.tgt[i] += (c.tgtT[i] - c.tgt[i]) * k;
+      const kk = c.glide ? 1 - Math.exp(-Math.max(0, dt) * c.glide) : k;   // slower, for the history's shots
+      c.yaw += (c.yawT - c.yaw) * kk; c.pitch += (c.pitchT - c.pitch) * kk;
+      c.dist = Math.exp(Math.log(c.dist) + (Math.log(c.distT) - Math.log(c.dist)) * kk);
+      for (let i = 0; i < 3; i++) c.tgt[i] += (c.tgtT[i] - c.tgt[i]) * kk;
       const fit = Math.max(1, 1.25 / Math.max(0.4, aspectView));
       const d = c.dist * fit;
       const target = c.tgt;
@@ -1098,7 +1452,7 @@
       this.fov = 0.62;
       this.eye = eye;
       this.view = lookAt(eye, target, [0, 1, 0]);
-      this.proj = perspective(this.fov, aspectView, 0.02, 20);
+      this.proj = perspective(this.fov, aspectView, Math.max(0.0004, Math.min(0.02, d * 0.02)), 20);
       this.viewProj = mat4mul(this.proj, this.view);
       const fwd = V.norm(V.sub(target, eye));
       const right = V.norm(V.cross(fwd, [0, 1, 0]));
@@ -1119,7 +1473,8 @@
       if (!this.eye) return null;
       const { o, d } = this.ray(clientX, clientY, rect);
       if (d[1] >= 0) return null;
-      const t = -o[1] / d[1];
+      const gr = this.site && this.site.ok ? this.site.ground(o, d) : null;
+      const t = gr ? gr.t : -o[1] / d[1];
       const p = V.add(o, V.mul(d, t));
       const A = this.r.aspect;
       if (Math.abs(p[0]) > A / 2 || Math.abs(p[2]) > 0.5) return null;
@@ -1134,7 +1489,7 @@
         if (n >= MAXB) break;
         if (p.g < 0.03 || p.pos[1] + p.size[1] * p.g < 0.001) continue;   // sunk below the ground
         if (p.ruinOnly && (p.pos[1] > 0.002 || p.tint)) continue;          // the ruin roots only by its foot
-        if (p.guide) continue;
+        if (p.guide || p.line || isSpark(p)) continue;
         const w = 0.35 + 0.65 * p.g;
         this.boxData[n * 4] = p.pos[0]; this.boxData[n * 4 + 1] = p.pos[1]; this.boxData[n * 4 + 2] = p.pos[2]; this.boxData[n * 4 + 3] = p.yaw;
         const r1 = MAXB * 4 + n * 4;
@@ -1156,12 +1511,48 @@
       gl.uniform1f(u.u_aspect, this.r.aspect);
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, this.smap); gl.uniform1i(u.u_smap, 7);
       gl.uniformMatrix4fv(u.u_lightVP, false, this.lightVP);
+      if (u.u_fogS) gl.uniform1f(u.u_fogS, 1);
+      if (u.u_siteReal) gl.uniform1f(u.u_siteReal, 0);   // the history keeps its old look: light points
+    }
+
+    /* ---- the history, told in the park (site.js frames) -------------------------------- */
+    /** world matrix of a history frame, and the frame a draw is in (null = the world) */
+    histUpdate(pieces) {
+      const S = this.site, G = this.growth;
+      if (!this.lightVP0) this.lightVP0 = this.lightVP;
+      this.hist = null;
+      if (S && S.ok && G && G.story && (G.ruinM || pieces.some((p) => p.history && p.g > 0.003))) {
+        const F = S.histFrames();
+        const M = (f) => new Float32Array([f.s, 0, 0, 0, 0, f.s, 0, 0, 0, 0, f.s, 0, f.t[0], f.t[1], f.t[2] + f.dz * f.s, 1]);
+        const r = F.ruin, inv = new Float32Array([1 / r.s, 0, 0, 0, 0, 1 / r.s, 0, 0, 0, 0, 1 / r.s, 0, -r.t[0] / r.s, -r.t[1] / r.s, -r.t[2] / r.s - r.dz, 1]);
+        this.hist = { F, ruin: M(F.ruin), palace: M(F.palace) };
+        // the light's map is drawn in the ruin's frame, so its shadows stay fine at this scale
+        this.lightVP = mat4mul(this.lightVP0, inv);
+      } else this.lightVP = this.lightVP0;
+    }
+    /** set the camera and light for a draw in frame k ('ruin', 'palace' or null) */
+    histUse(u, k, vp) {
+      const gl = this.gl, H = this.hist;
+      if (!H || !k) {
+        gl.uniformMatrix4fv(u.u_viewProj, false, vp || this.viewProj);
+        if (u.u_lightVP) gl.uniformMatrix4fv(u.u_lightVP, false, this.lightVP);
+        if (u.u_eye && this.eye) gl.uniform3fv(u.u_eye, this.eye);
+        if (u.u_fogS) gl.uniform1f(u.u_fogS, 1);
+        return 1;
+      }
+      const f = H.F[k];
+      gl.uniformMatrix4fv(u.u_viewProj, false, mat4mul(vp || this.viewProj, H[k]));
+      if (u.u_lightVP) gl.uniformMatrix4fv(u.u_lightVP, false, mat4mul(this.lightVP, H[k]));
+      if (u.u_eye && this.eye) gl.uniform3fv(u.u_eye, this.site.toLocal(f, this.eye));
+      if (u.u_fogS) gl.uniform1f(u.u_fogS, f.s);
+      return f.s;
     }
 
     draw(time, dt, harmony) {
       const gl = this.gl, r = this.r, c = r.colors;
       this.syncMeshes();
       const pieces = this.growth ? this.growth.pieces : [];
+      this.histUpdate(pieces);
       this.uploadBoxes();
       // shadows: the pieces' meshes, seen from the light (every frame: they grow)
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.smapFB);
@@ -1175,16 +1566,19 @@
       const ud = this.progDepth.u;
       gl.uniformMatrix4fv(ud.u_viewProj, false, this.lightVP);
       gl.uniform1f(ud.u_time, time);
+      let fr = 0;
       for (const p of pieces) {
-        if (p.g < 0.003 || p.guide) continue;
+        if (p.g < 0.003 || p.guide || p.line || isSpark(p)) continue;     // lines and light cast no shadow
         const m = this.meshes.get(p.id + ':' + p.seed);
         if (!m) continue;
+        const k = this.hist && p.history ? 'palace' : null;
+        if (k !== fr) { fr = k; this.histUse(ud, k, this.lightVP); }
         const e = p.g, w = 0.35 + 0.65 * e;
         this.drawMesh(ud, m, p.pos, [w, Math.max(0.001, e), w], p.yaw, { seed: p.seed % 1000 / 100 });
       }
       if (this.syncRuin()) {
         gl.useProgram(this.progRuinMDepth.p);
-        gl.uniformMatrix4fv(this.progRuinMDepth.u.u_viewProj, false, this.lightVP);
+        this.histUse(this.progRuinMDepth.u, this.hist ? 'ruin' : null, this.lightVP);
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.ruinTex); gl.uniform1i(this.progRuinMDepth.u.u_state, 3);
         gl.bindVertexArray(this.ruinVAO);
         gl.drawArrays(gl.TRIANGLES, 0, this.ruinCount);
@@ -1218,6 +1612,18 @@
       gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, r.surface.tex); gl.uniform1i(u.u_surface, 5);
       this.syncMarks(time);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.marksTex); gl.uniform1i(u.u_marks, 2);
+      this.syncSite();
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.siteTex); gl.uniform1i(u.u_site, 3);
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.heightTex); gl.uniform1i(u.u_height, 4);
+      gl.uniform1f(u.u_siteAmt, this.site && this.site.ok ? this.site.amount : 0);
+      gl.uniform1f(u.u_palUp, this.site ? this.site.palaceUp : 1);
+      gl.uniform1f(u.u_objUp, this.site ? this.site.real : 1);
+      if (u.u_topo) gl.uniform1f(u.u_topo, this.site ? this.site.topo || 0 : 0);
+      this.baseStyle = this.baseStyle || parseInt(new URLSearchParams(location.search).get('base'), 10) || 6;
+      if (u.u_base) gl.uniform1f(u.u_base, this.baseStyle);
+      gl.uniform1f(u.u_hasAerial, this.aerialTex ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.aerialTex || this.siteTex); gl.uniform1i(u.u_aerial, 1);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.reliefTex || this.siteTex); gl.uniform1i(u.u_relief, 0);
       gl.uniform3fv(u.u_inkEdge, c.inkEdge);
       gl.uniform3fv(u.u_ink, c.ink);
       gl.uniform3fv(u.u_ground, ground);
@@ -1240,10 +1646,13 @@
 
 
       const A = r.aspect, W = RUIN.will, will = r.willData;
+      let frm = 0;
       for (const p of pieces) {
-        if (p.g < 0.003) continue;
+        if (p.g < 0.003 || isSpark(p)) continue;
         const m = this.meshes.get(p.id + ':' + p.seed);
         if (!m) continue;
+        const k = this.hist && p.history ? 'palace' : null;
+        if (k !== frm) { frm = k; this.histUse(u, k); }
         let shake = 0;
         if (will) {
           const g = W.worldToGrid(p.pos[0] + A / 2, p.pos[2] + 0.5, A);
@@ -1252,18 +1661,18 @@
         }
         // it rises out of the surface: thin at first, then filling out
         const e = p.g, w = 0.35 + 0.65 * e;
-        this.drawMesh(u, m, p.pos, [w, Math.max(0.001, e), w], p.yaw, { seed: p.seed % 1000 / 100, mode: p.ruinOnly ? 1 : 0, tint: p.tint || 0, burn: p.burn || 0, guide: p.guide, g: p.ruinOnly ? 1 : e, shake: Math.max(shake * shake, p.shake || 0), self: p._box ?? -1 });
+        this.drawMesh(u, m, p.pos, [w, Math.max(0.001, e), w], p.yaw, { seed: p.seed % 1000 / 100, mode: p.ruinOnly || p.mat ? 1 : 0, tint: p.tint || 0, burn: p.burn || 0, guide: p.guide, line: p.line, dim: p.forgotten, glow: !!p.mat && !p.ruinOnly, box: p.size, g: p.ruinOnly || p.mat ? 1 : e, shake: Math.max(shake * shake, p.shake || 0), self: p._box ?? -1 });
       }
+      if (frm) this.histUse(u, null);
 
       // the ruin from its model
       if (this.growth && this.growth.ruinM && this.ruinTex) {
         P = this.progRuinM; u = P.u;
         gl.useProgram(P.p);
         this.bindScene(P, time);
-        gl.uniformMatrix4fv(u.u_viewProj, false, this.viewProj);
+        this.histUse(u, this.hist ? 'ruin' : null);
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.ruinTex); gl.uniform1i(u.u_state, 3);
         gl.uniform3fv(u.u_fog, fog);
-        gl.uniform3fv(u.u_eye, this.eye);
         gl.bindVertexArray(this.ruinVAO);
         gl.drawArrays(gl.TRIANGLES, 0, this.ruinCount);
         gl.bindVertexArray(null);
@@ -1283,10 +1692,9 @@
         P = this.progIvy; u = P.u;
         gl.useProgram(P.p);
         this.bindScene(P, time);
-        gl.uniformMatrix4fv(u.u_viewProj, false, this.viewProj);
         gl.uniform1f(u.u_t, this.growth.t);
         gl.uniform3fv(u.u_fog, fog);
-        gl.uniform3fv(u.u_eye, this.eye);
+        this.histUse(u, this.hist ? 'ruin' : null);
         gl.bindVertexArray(this.ivyVAO);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.ivyCount);
       }
@@ -1298,8 +1706,8 @@
         gl.bufferData(gl.ARRAY_BUFFER, D.data.subarray(0, D.n * 5), gl.DYNAMIC_DRAW);
         P = this.progDust; u = P.u;
         gl.useProgram(P.p);
-        gl.uniformMatrix4fv(u.u_viewProj, false, this.viewProj);
-        gl.uniform1f(u.u_px, gl.drawingBufferHeight * 0.5 / Math.tan(this.fov * 0.5));
+        const ds = this.histUse(u, this.hist ? 'ruin' : null);
+        gl.uniform1f(u.u_px, ds * gl.drawingBufferHeight * 0.5 / Math.tan(this.fov * 0.5));
         gl.uniform3fv(u.u_dustA, [0.6, 0.53, 0.42]);
         gl.uniform3fv(u.u_dustB, [0.43, 0.38, 0.31]);
         gl.enable(gl.BLEND);
@@ -1335,6 +1743,7 @@
         gl.uniform1f(u2.u_time, time);
         // bursts: now and then on its own, and when something happens to a being
         const fdt = Math.max(0, dt || 0);
+        this._fdt = fdt;
         this.burst = (this.burst || 0) * Math.exp(-fdt * 3.5);
         if (this.life && this.life.on && Math.random() < fdt * 0.18) this.burst = Math.max(this.burst, 0.5 + Math.random() * 0.5);
         if (this.life && this.life.flash) { this.burst = Math.max(this.burst, this.life.flash); this.life.flash = 0; }
@@ -1343,6 +1752,25 @@
         this.tamt = (this.tamt || 0) + (((G && G.active) ? 1 : 0) - (this.tamt || 0)) * Math.min(1, fdt * 1.5);
         gl.uniform3fv(u2.u_tcol, G ? G.colour : [0.86, 0.88, 0.9]);
         gl.uniform1f(u2.u_tamt, this.tamt);
+        gl.uniform1f(u2.u_parkReal, this.site ? this.site.real : 1);
+        const BC = [[0.5, 0.78, 0.58], [0.5, 0.78, 0.58], [0.88, 0.76, 0.55], [0.7, 0.76, 0.86], [0.55, 0.8, 0.62], [0.45, 0.7, 0.8]];
+        if (u2.u_baseCol) gl.uniform3fv(u2.u_baseCol, BC[this.baseStyle || 1] || BC[1]);
+        // hunger: where it wants a stone, on the screen
+        const W = this.want, VP = this.viewProj;
+        let wz = 0, wx = 0.5, wy = 0.5, ww = 0;
+        if (W && Math.abs(W.amt) > 0.001 && VP) {
+          const [x, y, z] = W.pos, cw = VP[3] * x + VP[7] * y + VP[11] * z + VP[15];
+          if (cw > 0.01) {
+            wx = (VP[0] * x + VP[4] * y + VP[8] * z + VP[12]) / cw * 0.5 + 0.5;
+            wy = (VP[1] * x + VP[5] * y + VP[9] * z + VP[13]) / cw * 0.5 + 0.5;
+            wz = W.amt; ww = W.soft ? 0 : Math.max(0, W.amt);
+          }
+        }
+        if (!this.wantS || this.wantS.length < 4) this.wantS = [wx, wy, 0, 0];
+        const k = Math.min(1, fdt * 3);
+        this.wantS = [this.wantS[0] + (wx - this.wantS[0]) * (wz ? k : 0), this.wantS[1] + (wy - this.wantS[1]) * (wz ? k : 0), this.wantS[2] + (wz - this.wantS[2]) * k, this.wantS[3] + (ww - this.wantS[3]) * k];
+        if (u2.u_want) gl.uniform4fv(u2.u_want, this.wantS);
+        if (u2.u_beat) gl.uniform2f(u2.u_beat, this.beatPh || 0, this.dubPh || 0.27);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.useProgram(this.progCopy.p);
@@ -1350,7 +1778,318 @@
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         T.ping = [next, prev];
       }
+      if (this.cloud) this.cloud.draw(time, this._fdt);
+      this.drawSparks(pieces, time);
       gl.bindVertexArray(null);
+    }
+
+    /** a node's points, in its own frame: most along its four tendrils, some in its knot */
+    sparkShape(p) {
+      const style = this.pieceStyle || (this.pieceStyle = parseInt(new URLSearchParams(location.search).get('piece'), 10) || 1);
+      const key = p.id + ':' + p.seed + ':' + p.kind + ':' + style;
+      let sh = this.sparkShapes.get(key);
+      if (sh) return sh;
+      const rng = new RUIN.Random((p.seed * 7 + 3) >>> 0), R = p.size[0] / 2, sg = p.kind === 'tetraB' ? -1 : 1, EL = Math.asin(1 / 3);
+      const dirs = [[0, 1, 0], ...[0, 1, 2].map((k) => { const a = k * Math.PI * 2 / 3 + Math.PI / 6; return [Math.cos(a) * Math.cos(EL), -Math.sin(EL), -Math.sin(a) * Math.cos(EL)]; })].map((d) => d.map((v) => v * sg));
+      if (style >= 6) {
+        // more organic ways to grow along the four connections (?piece=6..9)
+        const P = [], K = [];
+        const add = (x, y, z, b, key) => { P.push([x, y, z, rng.next(), b]); K.push(key); };
+        const g2 = () => (rng.next() + rng.next() + rng.next() + rng.next() - 2) / 1.15;
+        const across = (d) => {
+          const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+          let u = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]];
+          const l = Math.hypot(...u); u = u.map((v) => v / l);
+          return [u, [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]]];
+        };
+        const curve = (d, amp, turns) => {
+          const [u, v] = across(d), ph = rng.float(0, 6.3);
+          return (t) => {
+            const a = ph + t * turns * Math.PI * 2, A = amp * Math.sin(Math.PI * t);
+            return [d[0] * t * R + (u[0] * Math.cos(a) + v[0] * Math.sin(a)) * A, d[1] * t * R + (u[1] * Math.cos(a) + v[1] * Math.sin(a)) * A, d[2] * t * R + (u[2] * Math.cos(a) + v[2] * Math.sin(a)) * A];
+          };
+        };
+        if (style === 6) {
+          // moss / lichen: soft cushions of fuzz clumped along a hidden vine, bigger towards the knot
+          for (const d of dirs) {
+            const at = curve(d, R * 0.15, rng.float(0.5, 1.2));
+            const n = rng.int(9, 13);
+            for (let c = 0; c < n; c++) {
+              const t = (c + rng.next()) / n, p0 = at(t), r = R * (0.16 - 0.08 * t) * rng.float(0.7, 1.3);
+              for (let s = 0; s < 3; s++) {            // a cushion is made of smaller cushions
+                const q = [p0[0] + g2() * r * 0.5, p0[1] + Math.abs(g2()) * r * 0.4, p0[2] + g2() * r * 0.5], rr = r * rng.float(0.4, 0.7);
+                for (let k = 0; k < 45; k++) {
+                  const th = rng.float(0, 6.3), cp = rng.float(-1, 1), sp = Math.sqrt(1 - cp * cp), m = Math.pow(rng.next(), 0.35) * rr;
+                  add(q[0] + sp * Math.cos(th) * m, q[1] + cp * m * 0.7, q[2] + sp * Math.sin(th) * m, 0.4 + 0.5 * (cp > 0 ? cp : 0), t + rng.next() * 0.08);
+                }
+              }
+            }
+          }
+        } else if (style === 7) {
+          // roots / mycelium: a vine that keeps forking into finer and finer threads
+          const branch = (o, dir, len, depth, key, b) => {
+            const [u, v] = across(dir), steps = Math.max(8, Math.round(len / R * 70));
+            let p = o.slice(), d = dir.slice();
+            for (let k = 0; k < steps; k++) {
+              const w = 0.25;
+              d = [d[0] + (u[0] * g2() + v[0] * g2()) * w * 0.3, d[1] + (u[1] * g2() + v[1] * g2()) * w * 0.3, d[2] + (u[2] * g2() + v[2] * g2()) * w * 0.3];
+              const dl = Math.hypot(...d); d = d.map((q) => q / dl);
+              p = [p[0] + d[0] * len / steps, p[1] + d[1] * len / steps, p[2] + d[2] * len / steps];
+              for (let j = 0; j < 3; j++) add(p[0] + g2() * R * 0.006, p[1] + g2() * R * 0.006, p[2] + g2() * R * 0.006, b, key + k / steps * 0.3);
+              if (depth > 0 && rng.chance(0.05 * (3 - depth + 1))) {
+                const nd = [d[0] + rng.float(-0.9, 0.9), d[1] + rng.float(-0.5, 0.9), d[2] + rng.float(-0.9, 0.9)];
+                branch(p, nd.map((q) => q / Math.hypot(...nd)), len * rng.float(0.3, 0.5), depth - 1, key + k / steps * 0.3, b * 0.75);
+              }
+            }
+          };
+          for (const d of dirs) {
+            const at = curve(d, R * 0.1, rng.float(0.5, 1));    // the main root still reaches the next piece
+            for (let k = 0; k < 260; k++) { const t = rng.next(), c = at(t); add(c[0] + g2() * R * 0.008, c[1] + g2() * R * 0.008, c[2] + g2() * R * 0.008, 0.75, t); }
+            for (let s = 0; s < 4; s++) {
+              const t = rng.float(0.1, 0.85), c = at(t), nd = [d[0] + rng.float(-1, 1), d[1] + rng.float(-0.6, 1), d[2] + rng.float(-1, 1)];
+              branch(c, nd.map((q) => q / Math.hypot(...nd)), R * rng.float(0.35, 0.6), 2, t, 0.55);
+            }
+          }
+          for (let i = 0; i < 120; i++) { const s = R * 0.07; add(g2() * s, g2() * s, g2() * s, 0.9, 0); }
+        } else if (style === 8) {
+          // beads / spores: a curling chain of round drops of light, of all sizes
+          for (const d of dirs) {
+            const at = curve(d, R * 0.22, rng.float(1, 2));
+            let t = 0;
+            while (t < 1) {
+              const r = R * rng.float(0.03, 0.09) * (1.2 - 0.5 * t), c = at(t);
+              const n = Math.round(14 + r / R * 500);
+              for (let k = 0; k < n; k++) {
+                const th = rng.float(0, 6.3), cp = rng.float(-1, 1), sp = Math.sqrt(1 - cp * cp);
+                add(c[0] + sp * Math.cos(th) * r, c[1] + cp * r, c[2] + sp * Math.sin(th) * r, 0.45 + 0.45 * Math.max(0, cp), t);
+              }
+              if (rng.chance(0.35)) { const o = [g2(), Math.abs(g2()), g2()], rr = r * 0.45; for (let k = 0; k < 10; k++) add(c[0] + o[0] * r * 2 + g2() * rr, c[1] + o[1] * r * 2 + g2() * rr, c[2] + o[2] * r * 2 + g2() * rr, 0.5, t + 0.05); }
+              t += (r * 1.8) / R;
+            }
+          }
+          for (let k = 0; k < 160; k++) { const th = rng.float(0, 6.3), cp = rng.float(-1, 1), sp = Math.sqrt(1 - cp * cp), r = R * 0.13; add(sp * Math.cos(th) * r, cp * r, sp * Math.sin(th) * r, 0.85, 0); }
+        } else {
+          // swarm: many thin threads spiralling round each other, like smoke or hair, loose at the end
+          for (const d of dirs) {
+            for (let s = 0; s < 9; s++) {
+              const at = curve(d, R * rng.float(0.05, 0.25), rng.float(1, 3)), j = R * 0.01;
+              const spread = R * rng.float(0.05, 0.15), sd = [g2(), g2(), g2()];
+              for (let k = 0; k < 95; k++) {
+                const t = rng.next(), c = at(t), f = Math.pow(t, 2.5) * spread * 2 + Math.sin(Math.PI * t) * spread * 0.4;
+                add(c[0] + sd[0] * f + g2() * j, c[1] + sd[1] * f + g2() * j, c[2] + sd[2] * f + g2() * j, 0.35 + 0.4 * (1 - t), t);
+              }
+            }
+          }
+          for (let i = 0; i < 100; i++) { const s = R * 0.05; add(g2() * s, g2() * s, g2() * s, 0.9, 0); }
+        }
+        const idx = K.map((k, i) => i).sort((a, b) => K[a] - K[b]);
+        const out = new Float32Array(idx.length * 5);
+        idx.forEach((i, j) => out.set(P[i], j * 5));
+        sh = { pts: out, n: idx.length, grows: true };
+        this.sparkShapes.set(key, sh);
+        return sh;
+      }
+      if (style === 1) {
+        // ivy, abstract: from its knot a vine curls out along each of its four ways (it still ends where the
+        // next piece joins), with side tendrils and little clusters of leaves; every dot knows when it grows
+        const P = [], K = [];
+        const add = (x, y, z, b, key) => { P.push([x, y, z, rng.next(), b]); K.push(key); };
+        const g2 = () => (rng.next() + rng.next() + rng.next() + rng.next() - 2) / 1.15;
+        const across = (d) => {
+          const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+          let u = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]];
+          const l = Math.hypot(...u); u = u.map((v) => v / l);
+          return [u, [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]]];
+        };
+        for (let i = 0; i < 90; i++) { const s = R * 0.06; add(g2() * s, g2() * s, g2() * s, 0.9, rng.next() * 0.05); }
+        dirs.forEach((d) => {
+          const [u, v] = across(d), ph = rng.float(0, 6.3), turns = rng.float(1.2, 2.2) * (rng.chance(0.5) ? 1 : -1), amp = R * rng.float(0.2, 0.3);
+          const at = (t) => {
+            const a = ph + t * turns * Math.PI * 2, A = amp * Math.sin(Math.PI * t);
+            return [d[0] * t * R + (u[0] * Math.cos(a) + v[0] * Math.sin(a)) * A, d[1] * t * R + (u[1] * Math.cos(a) + v[1] * Math.sin(a)) * A, d[2] * t * R + (u[2] * Math.cos(a) + v[2] * Math.sin(a)) * A];
+          };
+          // the vine
+          for (let k = 0; k < 200; k++) { const t = rng.next(), c = at(t), j = R * 0.008; add(c[0] + g2() * j, c[1] + g2() * j, c[2] + g2() * j, 0.55, t); }
+          // leaves: small clusters on short stalks, more of them near the end
+          const nl = rng.int(7, 10);
+          for (let l = 0; l < nl; l++) {
+            const t = Math.min(0.97, (l + 0.6 + rng.float(-0.3, 0.3)) / nl), c = at(t);
+            const o = [rng.float(-1, 1), rng.float(-0.4, 1), rng.float(-1, 1)], ol = Math.hypot(...o);
+            const dir = o.map((q) => q / ol), size = R * rng.float(0.11, 0.18);
+            const sx = [dir[1] * 0.3 - dir[2], dir[2] * 0.2 - dir[0] * 0.3, dir[0] - dir[1] * 0.2], sl = Math.hypot(...sx);
+            const side = sx.map((q) => q / sl);
+            for (let k = 0; k < 55; k++) {
+              const a = rng.next(), w = Math.sin(Math.PI * Math.pow(a, 0.7)) * 0.75 * (rng.next() * 2 - 1);   // a leaf's outline (wide near the stalk), filled
+              const x = c[0] + dir[0] * size * (0.4 + a * 1.4) + side[0] * size * w;
+              const y = c[1] + dir[1] * size * (0.4 + a * 1.4) + side[1] * size * w;
+              const z = c[2] + dir[2] * size * (0.4 + a * 1.4) + side[2] * size * w;
+              add(x, y, z, 0.8, t + 0.04 + a * 0.05);
+            }
+          }
+          // a tendril or two, curling off into the air
+          for (let s = rng.int(2, 3); s > 0; s--) {
+            const t0 = rng.float(0.25, 0.75), c0 = at(t0), w = [rng.float(-1, 1), rng.float(0, 1), rng.float(-1, 1)], wl = Math.hypot(...w);
+            const e = w.map((q) => q / wl), [a1, a2] = across(e), L = R * rng.float(0.25, 0.4), tw = rng.float(1.5, 3);
+            for (let k = 0; k < 45; k++) {
+              const q = k / 45, r = R * 0.06 * q, a = q * tw * Math.PI * 2;
+              add(c0[0] + e[0] * L * q + (a1[0] * Math.cos(a) + a2[0] * Math.sin(a)) * r, c0[1] + e[1] * L * q + (a1[1] * Math.cos(a) + a2[1] * Math.sin(a)) * r, c0[2] + e[2] * L * q + (a1[2] * Math.cos(a) + a2[2] * Math.sin(a)) * r, 0.45 * (1 - q * 0.5), t0 + q * 0.3);
+            }
+          }
+        });
+        const idx = K.map((k, i) => i).sort((a, b) => K[a] - K[b]);       // in the order they grow
+        const out = new Float32Array(idx.length * 5);
+        idx.forEach((i, j) => out.set(P[i], j * 5));
+        sh = { pts: out, n: idx.length, grows: true };
+        this.sparkShapes.set(key, sh);
+        return sh;
+      }
+      if (style !== 5) { sh = this.sparkAlt(style, rng, R, dirs); this.sparkShapes.set(key, sh); return sh; }
+      // the printed unit, as a surface of dots: a soft knot, four tubes that thin at the waist
+      // and flare at their open ends (where the magnets sit), each a little bent and lumpy
+      const N = 3600, out = new Float32Array(N * 5);
+      const gauss = () => (rng.next() + rng.next() + rng.next() - 1.5) / 1.5;
+      const bends = dirs.map(() => [rng.float(-0.12, 0.12), rng.float(-0.12, 0.12), rng.float(-0.12, 0.12)]);
+      const ph0 = dirs.map(() => rng.float(0, 6.3));
+      const L = [0.45, 0.8, 0.35];                 // light from above
+      const prof = (t) => {                        // tube radius along the arm (t: 0 at the centre, 1 at the open end)
+        const waist = 0.13 + 0.07 * Math.pow(Math.abs(t - 0.62) / 0.62, 1.6);
+        return R * (waist + 0.06 * Math.exp(-Math.pow((t - 0.97) / 0.05, 2)) + 0.12 * Math.exp(-Math.pow(t / 0.22, 2)));
+      };
+      const frame = (d) => {                       // two directions across the arm
+        const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+        let u = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]];
+        const lu = Math.hypot(...u); u = u.map((v) => v / lu);
+        return [u, [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]]];
+      };
+      const frames = dirs.map(frame);
+      for (let i = 0; i < N; i++) {
+        let x, y, z, b, nx, ny, nz;
+        const f = i / N;
+        if (f < 0.14) {                            // the knot where the four arms meet
+          const th = rng.float(0, Math.PI * 2), cp = rng.float(-1, 1), sp = Math.sqrt(1 - cp * cp);
+          nx = sp * Math.cos(th); ny = cp; nz = sp * Math.sin(th);
+          const r = R * 0.27 * (1 + 0.08 * Math.sin(th * 3 + cp * 4));
+          x = nx * r; y = ny * r; z = nz * r; b = 0.6;
+        } else if (f < 0.93) {                     // an arm's skin
+          const k = i % 4, d = dirs[k], bd = bends[k], [u, v] = frames[k];
+          const t = 0.12 + 0.88 * Math.pow(rng.next(), 0.9), th = rng.float(0, Math.PI * 2);
+          const rr = prof(t) * (1 + 0.07 * Math.sin(th * 2 + ph0[k] + t * 5));
+          const bw = Math.sin(t * Math.PI) * R;
+          nx = u[0] * Math.cos(th) + v[0] * Math.sin(th); ny = u[1] * Math.cos(th) + v[1] * Math.sin(th); nz = u[2] * Math.cos(th) + v[2] * Math.sin(th);
+          x = d[0] * t * R + bd[0] * bw + nx * rr; y = d[1] * t * R + bd[1] * bw + ny * rr; z = d[2] * t * R + bd[2] * bw + nz * rr;
+          b = t > 0.94 ? 0.95 : 0.55;              // the open rim, brighter: where a piece joins the next
+        } else {                                   // a few loose dots around it, so it is soft, not hard
+          const k = i % 4, d = dirs[k], t = rng.next();
+          nx = gauss(); ny = gauss(); nz = gauss();
+          const sp = R * 0.22;
+          x = d[0] * t * R + nx * sp; y = d[1] * t * R + ny * sp; z = d[2] * t * R + nz * sp;
+          const ln = Math.hypot(nx, ny, nz) || 1; nx /= ln; ny /= ln; nz /= ln;
+          b = 0.2;
+        }
+        b *= 0.55 + 0.45 * Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]) / 0.97;   // lit from above: it reads as a body
+        out.set([x, y, z, rng.next(), b], i * 5);
+      }
+      sh = { pts: out, n: N };
+      this.sparkShapes.set(key, sh);
+      if (this.sparkShapes.size > 600) this.sparkShapes.delete(this.sparkShapes.keys().next().value);
+      return sh;
+    }
+
+    /** other ways to draw a piece (?piece=2|3|4): the same four arms, other kinds of light */
+    sparkAlt(style, rng, R, dirs) {
+      const gauss = () => (rng.next() + rng.next() + rng.next() + rng.next() - 2) / 1.15;
+      const pts = [];
+      const add = (x, y, z, b) => pts.push(x, y, z, rng.next(), b);
+      const perp = (d) => {
+        const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+        let u = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]];
+        const l = Math.hypot(...u); u = u.map((v) => v / l);
+        return [u, [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]]];
+      };
+      if (style === 2) {
+        // nebula: a soft cloud of dots, densest along the four arms, thinning out into the dark
+        for (let i = 0; i < 3200; i++) {
+          const f = rng.next();
+          if (f < 0.22) { const s = R * 0.22; add(gauss() * s, gauss() * s, gauss() * s, 0.75); }
+          else if (f < 0.85) {
+            const d = dirs[i % 4], t = Math.pow(rng.next(), 0.85), s = R * (0.07 + 0.1 * t) * (rng.chance(0.15) ? 2.5 : 1);
+            add(d[0] * t * R + gauss() * s, d[1] * t * R + gauss() * s, d[2] * t * R + gauss() * s, 0.35 + 0.45 * (1 - t) + (t > 0.9 ? 0.3 : 0));
+          } else { const s = R * 0.55; add(gauss() * s, gauss() * s, gauss() * s, 0.15); }
+        }
+      } else if (style === 3) {
+        // filaments: each arm a bundle of thin wavering strands, like roots or nerves, splaying at the open end
+        dirs.forEach((d) => {
+          const [u, v] = perp(d), strands = 7;
+          for (let s = 0; s < strands; s++) {
+            const a0 = rng.float(0, 6.3), wf = rng.float(2, 4), wp = rng.float(0, 6.3), wa = R * rng.float(0.03, 0.07);
+            const splay = R * rng.float(0.1, 0.2);
+            for (let k = 0; k < 110; k++) {
+              const t = k / 110, a = a0 + t * rng.float(-0.3, 0.3) + Math.sin(t * 6 + wp);
+              const rad = R * 0.05 + splay * Math.pow(t, 3) + wa * Math.sin(t * Math.PI * wf + wp);
+              const cx = Math.cos(a) * rad, cy = Math.sin(a) * rad;
+              const j = R * 0.012;
+              add(d[0] * t * R + u[0] * cx + v[0] * cy + gauss() * j, d[1] * t * R + u[1] * cx + v[1] * cy + gauss() * j, d[2] * t * R + u[2] * cx + v[2] * cy + gauss() * j, 0.45 + 0.4 * (t > 0.88 ? 1 : 0.3));
+            }
+            if (rng.chance(0.6)) {          // a twig off the strand
+              const t0 = rng.float(0.3, 0.8), w = [rng.float(-1, 1), rng.float(-1, 1), rng.float(-1, 1)];
+              for (let k = 0; k < 30; k++) { const q = k / 30 * R * 0.25; add(d[0] * t0 * R + w[0] * q, d[1] * t0 * R + w[1] * q, d[2] * t0 * R + w[2] * q, 0.3 * (1 - k / 30)); }
+            }
+          }
+        });
+        for (let i = 0; i < 400; i++) { const s = R * 0.12; add(gauss() * s, gauss() * s, gauss() * s, 0.8); }
+      } else {
+        // constellation: bright clusters where it joins (its knot and four open ends), a faint dotted line between
+        for (let i = 0; i < 500; i++) { const s = R * 0.09; add(gauss() * s, gauss() * s, gauss() * s, 1.0); }
+        dirs.forEach((d) => {
+          for (let i = 0; i < 260; i++) { const s = R * 0.07; add(d[0] * R * 0.95 + gauss() * s, d[1] * R * 0.95 + gauss() * s, d[2] * R * 0.95 + gauss() * s, 0.95); }
+          for (let i = 0; i < 160; i++) { const t = rng.next(), s = R * 0.025; add(d[0] * t * R + gauss() * s, d[1] * t * R + gauss() * s, d[2] * t * R + gauss() * s, 0.3); }
+        });
+        for (let i = 0; i < 300; i++) { const s = R * 0.5; add(gauss() * s, gauss() * s, gauss() * s, 0.1); }
+      }
+      return { pts: new Float32Array(pts), n: pts.length / 5 };
+    }
+
+    /** the hunger's pieces: drawn last, as light (over the TOUCH image as well) */
+    drawSparks(pieces, time) {
+      const gl = this.gl, list = pieces.filter((p) => isSpark(p) && p.g > 0.003);
+      if (!list.length || !this.viewProj) return;
+      const G = this.growth && this.growth.game, base = G ? G.colour : [0.42, 0.56, 1.0];
+      let n = 0;
+      for (const p of list) n += this.sparkShape(p).n;
+      if (!this.sparkData || this.sparkData.length < n * 8) this.sparkData = new Float32Array(n * 8 + 4096);
+      const D = this.sparkData;
+      let o = 0;
+      for (const p of list) {
+        const sh = this.sparkShape(p), g = p.g;
+        // its colour: the game's light; white while it glows (a wish, or a flash with its voice); magenta while wrong; dim once forgotten
+        let c = base.slice(), k = 1;
+        if (p.guide) { c = [0.95, 0.97, 1.0]; k = 1.5; }
+        else if (p.complain || (p.unrest || 0) > 0.5) { c = [1.0, 0.25, 0.75]; k = 1.2; }
+        if (p.ai && !p.guide) c = c.map((v) => v * 0.55 + 0.4);     // the pieces it grew by itself: paler
+        if (p.forgotten) k *= 0.3;
+        const sz = p.size[0] * 0.016;
+        const vis = sh.grows && (p.human || p.ai) ? Math.min(1, Math.max(0, (this.growth.t - p.start) / 2.4)) : 1;   // the ivy grows out
+        for (let i = 0, nv = Math.floor(sh.n * vis); i < nv; i++) {
+          const q = i * 5, b = sh.pts[q + 4] * k * 0.95;
+          D[o++] = p.pos[0] + sh.pts[q] * g; D[o++] = p.pos[1] + sh.pts[q + 1] * g; D[o++] = p.pos[2] + sh.pts[q + 2] * g; D[o++] = sh.pts[q + 3];
+          D[o++] = c[0] * b; D[o++] = c[1] * b; D[o++] = c[2] * b; D[o++] = sz * (0.6 + sh.pts[q + 3] * 0.8);
+        }
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.r.canvas.width, this.r.canvas.height);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, D.subarray(0, o), gl.DYNAMIC_DRAW);
+      const P = this.progSpark, u = P.u;
+      gl.useProgram(P.p);
+      gl.uniformMatrix4fv(u.u_viewProj, false, this.viewProj);
+      gl.uniform1f(u.u_px, gl.drawingBufferHeight * 0.5 / Math.tan(this.fov * 0.5));
+      gl.uniform1f(u.u_time, time);
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.bindVertexArray(this.sparkVAO);
+      gl.drawArrays(gl.POINTS, 0, o / 8);
+      gl.disable(gl.BLEND);
     }
 
     /** render targets for the TOUCH look: the scene, and two frames for the trails */
@@ -1398,6 +2137,10 @@
       gl.uniform1f(u.u_tint, o.tint || 0);
       if (u.u_burn) gl.uniform1f(u.u_burn, o.burn || 0);
       if (u.u_guide) gl.uniform1f(u.u_guide, o.guide ? 1 : 0);
+      if (u.u_box && o.box) gl.uniform3f(u.u_box, o.box[0], o.box[1], o.box[2]);
+      if (u.u_line) gl.uniform1f(u.u_line, o.line ? 1 : 0);
+      if (u.u_dim) gl.uniform1f(u.u_dim, o.dim ? 1 : 0);
+      if (u.u_glow) gl.uniform1f(u.u_glow, o.glow ? 1 : 0);
       gl.uniform1i(u.u_self, o.self ?? -1);
       gl.bindVertexArray(m.vao);
       gl.drawArrays(gl.TRIANGLES, 0, m.count);

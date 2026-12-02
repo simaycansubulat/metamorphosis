@@ -194,6 +194,21 @@ body.is-session #surface:active { cursor: grabbing; }
 }
 .story.is-on { opacity: 1; }
 
+/* the history's places, named where they really are in the park */
+.place {
+  position: fixed; left: 0; top: 0;
+  transform: translate(-50%, -100%);
+  padding-bottom: 14px;
+  text-align: center;
+  font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: rgba(220, 236, 245, 0.85);
+  opacity: 0; transition: opacity 0.9s ease;
+  pointer-events: none; white-space: nowrap;
+}
+.place::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 1px; height: 10px; background: currentColor; opacity: 0.6; }
+.place em { display: block; font-style: normal; font-size: 9px; letter-spacing: 0.12em; opacity: 0.55; text-transform: none; margin-top: 2px; }
+.place.is-on { opacity: 1; }
+
 /* ---- TOUCH look (V): light in a dark space ------------------------------ */
 body.is-touch { background: #000; color: rgba(205, 225, 235, 0.6); }
 body.is-touch .story { color: rgba(215, 235, 245, 0.78); }
@@ -216,3 +231,66 @@ body.is-touch button { color: inherit; }
   content: ''; position: absolute; left: 0; bottom: -8px; height: 1px; width: calc(var(--left, 0) * 100%);
   background: var(--c); opacity: 0.7;
 }
+
+/* ---- dataset homesickness: the materials ------------------------------- */
+.tray {
+  position: fixed; left: 22px; bottom: 46px; display: flex; gap: 6px;
+  opacity: 0; pointer-events: none; transition: opacity 1.2s ease;
+}
+.tray.is-on { opacity: 1; pointer-events: auto; }
+.tray button {
+  display: flex; align-items: center; gap: 7px; padding: 5px 9px; background: none; cursor: pointer;
+  border: 1px solid rgba(205, 225, 235, 0.18); border-radius: 2px;
+  font: inherit; font-size: 10px; letter-spacing: 0.14em; color: rgba(205, 225, 235, 0.5);
+}
+.tray button::before { content: ''; width: 9px; height: 9px; background: var(--m); }
+.tray button.is-on { border-color: rgba(205, 225, 235, 0.7); color: rgba(225, 240, 245, 0.95); }
+
+/* ---- first-time player: how to place a stone ------------------------- */
+.help {
+  position: fixed; left: 0; right: 0; top: 22px; margin: 0; text-align: center;
+  font-size: 11px; letter-spacing: 0.14em; color: rgba(205, 225, 235, 0.55);
+  opacity: 0; transition: opacity 1.5s ease; pointer-events: none;
+}
+.help.is-on { opacity: 1; }
+
+/* ---- hunger, felt: the screen's edges beat with its heart --------------- */
+.pulse {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 2;
+  background: radial-gradient(ellipse at center, rgba(70, 105, 255, 0) 42%, rgba(70, 105, 255, 0.22) 72%, rgba(90, 125, 255, 0.6) 100%);
+}
+
+/* ---- completion hunger: the idea (intro) and its signals (legend) -------- */
+.intro {
+  position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center;
+  gap: 4px; padding: 24px; background: rgba(0, 0, 0, 0.82); z-index: 20; text-align: center;
+  color: rgba(215, 230, 245, 0.82); font-size: 13px; letter-spacing: 0.06em; line-height: 1.7;
+}
+.intro[hidden] { display: none; }
+.intro h2 { margin: 0 0 14px; font-weight: 400; font-size: 15px; letter-spacing: 0.3em; color: #6b8fff; text-transform: uppercase; }
+.intro p { margin: 0; max-width: 560px; }
+.intro .intro-go { margin-top: 22px; font-size: 11px; letter-spacing: 0.2em; opacity: 0.6; }
+.legend {
+  position: fixed; right: 22px; top: 60px; margin: 0; display: grid; grid-template-columns: auto; gap: 1px 0;
+  font-size: 10.5px; letter-spacing: 0.06em; color: rgba(205, 225, 235, 0.6); pointer-events: none;
+  transition: opacity 1.2s ease; max-width: 270px; z-index: 6;
+}
+.legend[hidden] { display: none; }
+.legend.is-fading { opacity: 0; }
+.legend dt { display: flex; align-items: center; gap: 8px; color: rgba(225, 238, 248, 0.88); margin-top: 7px; }
+.legend dd { margin: 0 0 0 20px; }
+.lg { width: 11px; height: 11px; flex: none; display: inline-block; }
+.lg-ring { border: 1px solid #6b8fff; border-radius: 50%; box-shadow: 0 0 0 3px rgba(107,143,255,0.25); }
+.lg-clean { border: 1px solid #dfe9ff; }
+.lg-wrong { border: 1px solid #ff40a0; }
+.lg-flick { border: 1px dashed #b9c8ff; }
+.lg-new { border-radius: 50%; background: #6b8fff; }
+.lg-dark { border: 1px solid #3a4258; }
+.lg-cyan { border: 1px solid #40ffd0; }
+@media (max-width: 700px) { .legend { display: none; } }
+
+/* ---- the scan: small vertical survey numbers ------------------------------- */
+.scan-tags { position: fixed; inset: 0; pointer-events: none; z-index: 4; transition: opacity 1.2s; opacity: 0; }
+.scan-tags.is-on { opacity: 1; }
+.scan-tag { position: fixed; transform: translate(-50%, -100%); writing-mode: vertical-rl; font: 9px/1.25 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em; color: rgba(225, 235, 245, 0.72); white-space: pre; }
+.scan-tag::after { content: ''; position: absolute; left: 50%; top: 100%; width: 1px; height: 14px; background: rgba(225, 235, 245, 0.45); }

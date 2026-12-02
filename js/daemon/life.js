@@ -47,7 +47,7 @@
       this.mctx = this.memory.getContext('2d');
       this.rng = new RUIN.Random(7);
       this.reset(7);
-      growth.onLand = (x, z, r) => this.grit(x, z, r);
+      growth.onLand = null;          // no grit blobs, no flash when the ruin falls (they read as bubbles and a quake)
       growth.onAttend = (x, z, dt) => { this.attn = { x, z, t: this.growth.t }; this.guide(x, z, dt || 0.016); };
       daemon.on('session:start', ({ seed }) => this.reset(seed));
       daemon.on('dormant', () => this.reset(1));

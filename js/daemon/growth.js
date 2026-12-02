@@ -26,8 +26,8 @@
   const LEVEL = 0.065;              // one level of the will, in world height
   // the ruin's history, in seconds from the start of a session
   const HISTORY = { stub: 0.075, palace: 2.5, burn: 5.2, carry: 8.8, age: 16, fall: 20, rise: 22.6 };
-  // the history is told at double speed: its 20 s pass in 10; the fall keeps real time (2 s)
-  const FAST = 2, SHIFT = HISTORY.fall - HISTORY.fall / FAST;
+  // the history is told at real speed (about 25 s), so each step's sentence can be read
+  const FAST = 1.8, SHIFT = HISTORY.fall - HISTORY.fall / FAST;
   const storyTime = (t) => (t * FAST < HISTORY.fall ? t * FAST : t + SHIFT);
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const smooth = (t) => t * t * (3 - 2 * t);
@@ -460,7 +460,7 @@
     /** The ruin from its 3D model (js/daemon/ruin-model.js, after
      *  assets/kuenstliche_ruine_weimar_game_ready.glb), told through its history
      *  in about ten seconds (the times below are story time, told at double speed):
-     *    0 s   a short wall stands alone (the model's lowest stones)
+     *    0 s   the shooting wall stands alone (the model's lowest stones)
      *    2.5 s beside it the palace rises (pale dressed blocks, a tower)
      *    5 s   the palace burns (1774), blackens and falls into a heap
      *    9 s   its stones are carried over, one by one, and built onto the wall:
@@ -491,7 +491,7 @@
       // the palace, behind the wall; its heap is where the ruin's stones come from
       const heap = this.palace(pieces, rng);
 
-      // who is what: the old short wall, the stones carried from the palace, the plants
+      // who is what: the old shooting wall, the stones carried from the palace, the plants
       const upper = [];
       for (const p of parts) {
         // green, thin parts are plants even when the model does not say so
@@ -505,6 +505,13 @@
       upper.forEach((p, k) => {
         p.go = T.carry + (k / upper.length) * (T.age - T.carry - 2.2) + rng.float(0, 0.3);
         p.from = [rng.float(heap.x0, heap.x1), rng.float(heap.z0, heap.z1)];
+        const S = this.site;
+        if (S && S.ok) {
+          // the heap lies where the palace really stood: from there, over the park, to the wall
+          const F = S.histFrames(), w = S.toWorld(F.palace, [p.from[0], 0, p.from[1]]), l = S.toLocal(F.ruin, w);
+          p.from = [l[0], l[2]]; p.fromY = l[1];
+          p.travel = rng.float(1.5, 2.1);
+        }
         p.travel = rng.float(0.9, 1.3);
       });
       // the fall: two seconds, from the west, no trembling; each part breaks where it lands
@@ -512,9 +519,9 @@
       for (const p of parts) {
         p.fallAt = T.fall + (p.u - U0) / 0.9 * 0.9 + rng.float(0, 0.3);
         p.hit = p.fallAt + Math.sqrt((2 * Math.max(p.minY, 0.0005)) / G);
-        p.vx = rng.float(-0.05, 0.05) + sn * rng.float(-0.12, 0.12);
-        p.vz = rng.float(-0.05, 0.05) + cs * rng.float(-0.12, 0.12);
-        p.spin = rng.float(-1.5, 1.5) * (p.plant ? 2 : 1);
+        p.vx = rng.float(-0.015, 0.015);           // it sinks down where it stands: no explosion, no earthquake
+        p.vz = rng.float(-0.015, 0.015);
+        p.spin = rng.float(-0.25, 0.25);
       }
       this.ruinM = { parts, G, state: new Float32Array(parts.length * 4 * 3), version: (this.ruinM?.version || 0) + 1 };
       parts.forEach((p, i) => this.ruinM.state.set([p.pivot[0], p.pivot[1], p.pivot[2], p.plant], i * 4));
@@ -560,6 +567,7 @@
         }
       }
       this.dust = { n: 0, data: new Float32Array(dust.length * 5), parts: dust };
+      if (this.game) this.dust = null;     // in the game: no dust clouds (they read as bubbles), the ruin simply sinks away
     }
 
     /** The palace (the Wilhelmsburg) behind the wall: a long block of pale dressed
@@ -613,18 +621,19 @@
     caption() {
       if (!this.story || (this.game && this.game.active)) return '';
       const t = storyTime(this.t), T = HISTORY;
-      if (t < T.palace) return 'a short wall';
-      if (t < T.burn) return 'beside it, the palace';
-      if (t < T.carry) return '1774 · the palace burns';
-      if (t < T.carry + 3.3) return 'its stones are carried to the wall';
-      if (t < T.age) return '1784 · a ruin is built out of them';
-      if (t < T.fall) return 'ivy, rain, two hundred years';
-      if (t < T.rise - 0.3) return 'it falls';
-      if (t < T.rise + 2.5) return 'and becomes ground';
+      // one sentence for each step of its history
+      if (t < T.palace) return 'A shooting wall stands alone in the park.';
+      if (t < T.burn) return 'Beside it rises the palace, the Wilhelmsburg.';
+      if (t < T.carry) return '1774: the palace burns down.';
+      if (t < T.carry + 3.3) return 'Its broken stones are carried over to the wall.';
+      if (t < T.age) return '1784: from them a ruin is built, never whole.';
+      if (t < T.fall) return 'Ivy, rain and two hundred years grow over it.';
+      if (t < T.rise - 0.3) return 'It falls apart.';
+      if (t < T.rise + 2.5) return 'And becomes ground, waiting to be built again.';
       return '';
     }
 
-    /** the model ruin's parts through their history: the short wall, the stones
+    /** the model ruin's parts through their history: the shooting wall, the stones
      *  carried from the palace and built onto it, the plants, then the fall */
     moveRuin() {
       const R = this.ruinM, t = storyTime(this.t), st = R.state, n = R.parts.length, T = HISTORY;
@@ -642,6 +651,10 @@
             ox = (p.from[0] - p.pivot[0]) * (1 - m);
             oz = (p.from[1] - p.pivot[2]) * (1 - m);
             oy = (p.ext[1] / 2 - p.pivot[1]) * (1 - r);
+            if (p.fromY != null) {                     // a long way: it is lifted over the park
+              const far = Math.hypot(p.from[0] - p.pivot[0], p.from[1] - p.pivot[2]);
+              oy += (p.fromY * (1 - m)) + Math.sin(Math.PI * m) * far * 0.18;
+            }
             sc = 0.3 + 0.7 * smooth(e);
             fresh = 1 - smooth(clamp((t - T.age) / 3.5, 0, 1));
           }
@@ -650,7 +663,13 @@
           const f = Math.min(t, p.hit) - p.fallAt;
           ox = p.vx * f; oz = p.vz * f; oy = -0.5 * R.G * f * f; sp = p.spin * f;
           if (t >= p.hit) {
-            if (!p.landed) { p.landed = true; if (!p.plant && this.onLand) this.onLand(p.pivot[0] + ox, p.pivot[2] + oz, Math.max(p.ext[0], p.ext[2])); }
+            if (!p.landed) { p.landed = true; if (!p.plant && this.onLand) {
+              const S = this.site;
+              if (S && S.ok) {                      // the grit lies where the wall really fell, at its real size
+                const f = S.histFrames().ruin, w = S.toWorld(f, [p.pivot[0] + ox, 0, p.pivot[2] + oz]);
+                this.onLand(w[0], w[2], Math.max(p.ext[0], p.ext[2]) * f.s);
+              } else this.onLand(p.pivot[0] + ox, p.pivot[2] + oz, Math.max(p.ext[0], p.ext[2]));
+            } }
             sc *= 1 - smooth(clamp((t - p.hit) / (p.plant ? 0.3 : 0.4), 0, 1));
           }
         }
@@ -838,6 +857,8 @@
     }
   }
 
+  Growth.HISTORY = HISTORY;
+  Growth.storyTime = storyTime;
   RUIN.Growth = Growth;
   RUIN.growth = { LEVEL };
 })((window.RUIN = window.RUIN || {}));

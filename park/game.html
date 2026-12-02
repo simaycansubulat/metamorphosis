@@ -30,9 +30,9 @@
 </script>
 </head>
 <body>
-<div id="load">SCANNING PARK AN DER ILM …</div>
+<div id="load">KÜNSTLICHE RUINE</div>
 <div id="hud">
-  <div id="tl"><b>PARK AN DER ILM</b><br>WEIMAR<br><span id="cnt"></span><br><span class="dim">schematic reconstruction · not survey data</span></div>
+  <div id="tl" class="hidden"><b>PARK AN DER ILM</b><br>WEIMAR<br><span id="cnt"></span><br><span class="dim">schematic reconstruction · not survey data</span></div>
   <div id="tr">
     <button data-view="overview">OVERVIEW</button>
     <button data-view="valley">VALLEY</button>
@@ -42,20 +42,19 @@
     <button data-view="garten">GOETHES GARTENHAUS</button>
     <button data-view="tempel">TEMPELHERRENHAUS</button>
     <button data-view="plan">PLAN</button>
-    <div class="sep"></div>
+    <div class="sep hidden"></div>
     <button id="tGlitch" class="hidden">GLITCH [G]</button>
-    <button id="tGhost" class="on">GHOST LAYER [M]</button>
-    <button id="tLabels" class="on">LABELS [L]</button>
-    <button id="tBox" class="on">FRAME [B]</button>
+    <button id="tLabels" class="on hidden">LABELS [L]</button>
+    <button id="tBox" class="on hidden">FRAME [B]</button>
     <button id="tScan" class="hidden">SCAN [S]</button>
-    <button id="tRot">ROTATE [R]</button>
-    <div class="sep"></div>
-    <button id="ex4k">PNG 3840×2160</button>
-    <button id="ex4kv">PNG 2160×3840</button>
-    <button id="exPly">EXPORT .PLY</button>
+    <button id="tRot" class="hidden">ROTATE [R]</button>
+    <div class="sep hidden"></div>
+    <button id="ex4k" class="hidden">PNG 3840×2160</button>
+    <button id="ex4kv" class="hidden">PNG 2160×3840</button>
+    <button id="exPly" class="hidden">EXPORT .PLY</button>
   </div>
-  <div id="bl"><span id="cam" class="hidden"></span>drag orbit · right-drag pan · wheel zoom · H hide UI</div>
-  <div id="game"><span id="gcnt"></span><br>click: give it a piece · backspace: take one back · D: its secret · S: <span id="gsnd">sound on</span></div>
+  <div id="bl" class="hidden"><span id="cam" class="hidden"></span>drag orbit · right-drag pan · wheel zoom · H hide UI</div>
+  <div id="game" class="hidden"><span id="gcnt"></span><br>click a ring: give a piece · backspace: undo · F: find it · D: secret · S: <span id="gsnd">sound on</span></div>
   <div id="gsec" class="hidden"></div>
 </div>
 
@@ -278,7 +277,7 @@ function house(cx, cz, rot, w, d, h, rh, dens, tint, win, opt = {}){
 
 /* ---------------- labels registry ---------------- */
 const LABELS = [], LEADERS = [], COUNTS = {};
-function label(x, y, z, lines, lead = 8){ LABELS.push({ p: [x, y + lead, z], lines }); LEADERS.push([x, y, z, x, y + lead, z]); }
+function label(x, y, z, lines, lead = 8){ lines = lines.filter(l => !String(l).startsWith('n=')); LABELS.push({ p: [x, y + lead, z], lines }); LEADERS.push([x, y, z, x, y + lead, z]); }
 const fmt = v => (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(1).padStart(5, '0');
 
 /* ---------------- builders ---------------- */
@@ -694,7 +693,7 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.3, 8000);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.06; controls.maxDistance = 4000; controls.minDistance = 2; controls.screenSpacePanning = true;
+controls.enableDamping = true; controls.dampingFactor = 0.06; controls.maxDistance = 4000; controls.minDistance = 2; controls.screenSpacePanning = true; controls.maxPolarAngle = Math.PI * 0.48;
 
 const U = { uFall: { value: -1 }, uTime: { value: 0 }, uPx: { value: 1 }, uProj: { value: 1000 }, uScanZ: { value: -9999 }, uGain: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) } };
 const VS = `
@@ -803,7 +802,6 @@ function makeScene(){
   g.setAttribute('aKind', new THREE.BufferAttribute(KIND.subarray(0, N), 1, false));
   g.setAttribute('aRnd', new THREE.BufferAttribute(RND.subarray(0, N), 1, true));
   points = new THREE.Points(g, mkMat(false)); points.frustumCulled = false; scene.add(points);
-  ghost = new THREE.Points(g, mkMat(true)); ghost.frustumCulled = false; scene.add(ghost);
 
   const lp = [], lo = [], lb = [];
   for (const Lb of LABELS){ const px = textPixels(Lb.lines, Lb.vertical); for (let i = 0; i < px.length; i += 3){ lp.push(...Lb.p); lo.push(px[i] + 6, px[i+1] + 4); lb.push(px[i+2]); } }
@@ -842,17 +840,17 @@ function goView(name, instant){ const v = VIEWS[name]; if (instant){ camera.posi
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => goView(b.dataset.view));
 
 /* ---------------- toggles ---------------- */
-const state = { glitch: false, ghost: true, labels: true, box: true, scan: false, rot: false };
+const state = { glitch: false, labels: true, box: true, scan: false, rot: false };
 function applyState(){
-  glitch.uniforms.uAmt.value = state.glitch ? 1 : 0; ghost.visible = state.ghost; labelPts.visible = leaderLines.visible = state.labels; frameLines.visible = state.box; controls.autoRotate = state.rot; controls.autoRotateSpeed = 0.35;
-  for (const [id, k] of [['tGlitch','glitch'],['tGhost','ghost'],['tLabels','labels'],['tBox','box'],['tScan','scan'],['tRot','rot']]) document.getElementById(id).classList.toggle('on', state[k]);
+  glitch.uniforms.uAmt.value = state.glitch ? 1 : 0; labelPts.visible = leaderLines.visible = state.labels; frameLines.visible = state.box; controls.autoRotate = state.rot; controls.autoRotateSpeed = 0.35;
+  for (const [id, k] of [['tGlitch','glitch'],['tLabels','labels'],['tBox','box'],['tScan','scan'],['tRot','rot']]) document.getElementById(id).classList.toggle('on', state[k]);
 }
 const tog = k => { state[k] = !state[k]; applyState(); };
-document.getElementById('tGlitch').onclick = () => tog('glitch'); document.getElementById('tGhost').onclick = () => tog('ghost');
+document.getElementById('tGlitch').onclick = () => tog('glitch');
 document.getElementById('tLabels').onclick = () => tog('labels'); document.getElementById('tBox').onclick = () => tog('box');
 document.getElementById('tScan').onclick = () => tog('scan'); document.getElementById('tRot').onclick = () => tog('rot');
 addEventListener('keydown', e => { const k = e.key.toLowerCase();
-  if (k === 'm') tog('ghost'); else if (k === 'l') tog('labels'); else if (k === 'b') tog('box'); else if (k === 'r') tog('rot');
+  if (k === 'l') tog('labels'); else if (k === 'b') tog('box'); else if (k === 'r') tog('rot');
   else if (k === 'h') document.getElementById('hud').classList.toggle('hidden');
   else if (k === '[') glitch.uniforms.uExpo.value = Math.max(0.3, glitch.uniforms.uExpo.value / 1.15); else if (k === ']') glitch.uniforms.uExpo.value = Math.min(8, glitch.uniforms.uExpo.value * 1.15); });
 
@@ -880,114 +878,220 @@ document.getElementById('ex4kv').onclick = () => exportPNG(2160, 3840);
 document.getElementById('exPly').onclick = exportPLY;
 
 /* =====================================================================================
- * METAMORPHOSIS on the park: the daemon's pieces (from metamorphosis-main/js/daemon/game.js)
- * grow over this point cloud. 1 unit = 1 m. Each piece = the 4-arm magnetic unit, drawn as
- * abstract ivy of light dots; a piece always joins a free arm of another (magnets).
- * The daemon has a hidden will (heading + how it grows); its wish = a white piece of light
- * that beats with its heart. Right = it takes the piece (blue), wrong = out of tune (magenta).
+ * METAMORPHOSIS on the park. The ruin falls to dust; out of the dust the daemon grows:
+ * 4-arm magnetic pieces drawn as abstract ivy of LINES. Each piece joins a free arm of
+ * another. It has a hidden personality and a hidden will; its wish = a white piece that
+ * beats with its heart. It starts slow; the longer you play the faster its heart and its
+ * own growth, until the humans cannot keep up. Right = blue, wrong = dark red, out of tune.
  * ===================================================================================== */
 const GAME = (() => {
   const ARM = 2.6, TAU = Math.PI * 2, EL = Math.asin(1 / 3);
   const TETRA = [[0, 1, 0], ...[0, 1, 2].map(k => { const a = k * TAU / 3 + Math.PI / 6; return [Math.cos(a) * Math.cos(EL), -Math.sin(EL), -Math.sin(a) * Math.cos(EL)]; })];
   const PALACE = [-25, -505];
   const ORDER = ['heading', 'grows'];
-  const HEADINGS = ['palace', 'palace', 'away', 'rise', 'low'];
-  const BLUE = [0.42, 0.56, 1.0], MAG = [1.0, 0.25, 0.75], WHITE = [0.95, 0.97, 1.0];
+  const BLUE = [0.42, 0.6, 1.0], RED = [0.9, 0.0, 0.02], SCAR = [0.4, 0.015, 0.03], WHITE = [0.95, 0.97, 1.0];
+  const FALL_END = 9;            // seconds from the first click until its first wish
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const mkRng = s => { let a = (s >>> 0) || 1; const next = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     return { next, float: (x, y) => x + (y - x) * next(), int: (x, y) => x + Math.floor(next() * (y - x + 1)), chance: p => next() < p }; };
   const R0 = mkRng(Date.now() & 0xffffff), pick = a => a[Math.floor(R0.next() * a.length)];
   const clock = () => performance.now() / 1000;
 
-  /* ---- the piece's shape: abstract ivy of dots (scene.js sparkShape style 1) ---- */
+  /* ---- its personality: never told (D shows it) ---- */
+  const PERSONAS = {
+    free:     { say: 'wants to be free: up, away from everything',  heading: ['rise', 'away'],          grows: ['chain'],            creep: 1.0, grab: 0.1 },
+    dominate: { say: 'wants to take the whole park',               heading: ['low', 'away', 'palace'], grows: ['spread'],           creep: 1.25, grab: 0.2 },
+    palace:   { say: 'wants to reach the palace, its origin',      heading: ['palace'],                grows: ['chain', 'spread'],  creep: 0.85, grab: 0.15 },
+    mess:     { say: 'messes with the humans: moves their pieces, changes its mind', heading: ['palace', 'away', 'rise', 'low'], grows: ['chain', 'spread'], creep: 0.7, grab: 0.6 },
+    use:      { say: 'uses the humans: it waits for them, then demands', heading: ['palace', 'rise'], grows: ['chain', 'spread'], creep: 0.4, grab: 0.05 },
+  };
+
+  /* ---- the piece's shape: abstract ivy of lines along the four ways.
+     Every piece is another plant of its kind (ivy, creeper, tendrils, flowering ivy, roots); they get bigger as it gains power ---- */
   const shapes = new Map();
-  function ivy(seed, parity){
-    const key = seed + ':' + parity; if (shapes.has(key)) return shapes.get(key);
+  const FAMS = ['ivy', 'creeper', 'tendril', 'flower', 'root'];
+  const FAM = {
+    ivy:     { amp: [0.05, 0.1],  turns: [0.5, 1.1], nl: [5, 7],  ls: [0.14, 0.21], roots: 10 },
+    creeper: { amp: [0.03, 0.07], turns: [0.9, 1.7], nl: [9, 12], ls: [0.06, 0.09], roots: 14 },
+    tendril: { amp: [0.1, 0.17],  turns: [1.6, 2.8], nl: [0, 0],  ls: [0, 0],       roots: 4 },
+    flower:  { amp: [0.05, 0.09], turns: [0.5, 1.0], nl: [3, 4],  ls: [0.13, 0.18], roots: 6 },
+    root:    { amp: [0.04, 0.08], turns: [0.3, 0.7], nl: [0, 0],  ls: [0, 0],       roots: 22 },
+  };
+  const famOf = seed => FAMS[(seed >>> 3) % FAMS.length];
+  function ivy(seed, parity, size){
+    const Z = Math.round((size || 1) * 10) / 10, key = seed + ':' + parity + ':' + Z; if (shapes.has(key)) return shapes.get(key);
+    const fam = famOf(seed), F = FAM[fam];
     const rng = mkRng(seed * 7 + 3), R = ARM, sg = parity ? -1 : 1, dirs = TETRA.map(d => d.map(v => v * sg));
-    const P = [], K = [];
-    const add = (x, y, z, b, k) => { P.push([x, y, z, rng.next(), b]); K.push(k); };
+    const V = [];
+    const seg = (a, b, br, k) => { const r = rng.next(); V.push(a[0], a[1], a[2], r, br, k, b[0], b[1], b[2], r, br, k); };
+    const poly = (P, br, K) => { for (let i = 0; i < P.length - 1; i++) seg(P[i], P[i + 1], br, K[i + 1]); };
     const g2 = () => (rng.next() + rng.next() + rng.next() + rng.next() - 2) / 1.15;
-    const across = d => { const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-      let u = [d[1]*up[2] - d[2]*up[1], d[2]*up[0] - d[0]*up[2], d[0]*up[1] - d[1]*up[0]]; const l = Math.hypot(...u); u = u.map(v => v / l);
-      return [u, [d[1]*u[2] - d[2]*u[1], d[2]*u[0] - d[0]*u[2], d[0]*u[1] - d[1]*u[0]]]; };
-    for (let i = 0; i < 90; i++){ const s = R * 0.06; add(g2()*s, g2()*s, g2()*s, 0.9, rng.next() * 0.05); }
+    const nrm = a => { const l = Math.hypot(...a) || 1; return a.map(q => q / l); };
+    const cross = (a, b) => [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
+    const add = (a, b, s) => [a[0] + b[0]*s, a[1] + b[1]*s, a[2] + b[2]*s];
+    const across = d => { const u = nrm(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])); return [u, cross(d, u)]; };
+    // one ivy leaf on a stalk: 3 or 5 lobes, with veins
+    const leaf = (c, t, sd, s, lobes, res, veins) => {
+      const b = add(c, sd, s * 0.6); seg(c, b, 0.55, t + 0.02);
+      const m = nrm(add(sd, [0, 1, 0], 0.3)); let w = cross(m, [0, 1, 0]); if (Math.hypot(...w) < 0.2) w = cross(m, [1, 0, 0]); w = nrm(w);
+      const r = th => s * (0.42 + 0.58 * Math.pow(Math.abs(Math.cos(lobes * th)), 2.2));
+      const ctr = add(b, m, s * 0.5), P = [], KK = [];
+      for (let i = 0; i <= res; i++){ const th = Math.PI + i / res * TAU; P.push(add(add(ctr, m, Math.cos(th) * r(th)), w, Math.sin(th) * r(th) * 0.95)); KK.push(t + 0.04 + i / res * 0.06); }
+      poly(P, 0.8, KK);
+      if (!veins) return;
+      const tips = lobes > 2 ? [0, 0.4 * Math.PI, -0.4 * Math.PI, 0.8 * Math.PI, -0.8 * Math.PI] : [0, 2 * Math.PI / 3, -2 * Math.PI / 3];
+      for (const th of tips) seg(b, add(add(ctr, m, Math.cos(th) * r(th) * 0.85), w, Math.sin(th) * r(th) * 0.8), 0.4, t + 0.1);
+    };
+    // a tendril: a spring that coils tighter towards its end
+    const coil = (c, e, len, rad, tw, t, br) => { const [a1, a2] = across(e), P = [], KK = [];
+      for (let k = 0; k <= 24; k++){ const q = k / 24, rr = rad * (1 - 0.75 * q) * Math.min(1, q * 4), an = q * tw * TAU; P.push(add(add(add(c, e, len * q), a1, Math.cos(an) * rr), a2, Math.sin(an) * rr)); KK.push(t + q * 0.1); }
+      poly(P, br, KK); };
+    // a root: a crooked line that forks, with hairs
+    const branch = (p0, dir, len, depth, t0, t1) => { const [a1, a2] = across(dir), P = [p0], K = [t0]; let q = p0, d = dir;
+      for (let i = 1; i <= 10; i++){ d = nrm(add(add(d, a1, g2() * 0.12), a2, g2() * 0.12)); q = add(q, d, len / 10); P.push(q); K.push(t0 + (t1 - t0) * i / 10); }
+      poly(P, 0.5 + 0.15 * depth, K);
+      for (let i = 2; i <= 10; i += 2) seg(P[i], add(P[i], nrm([g2(), -1, g2()]), len * 0.06), 0.3, K[i]);
+      if (depth > 0) for (let k = 0; k < 2; k++){ const j = rng.int(4, 8); branch(P[j], nrm(add(add(d, a1, g2() * 0.9), a2, g2() * 0.9)), len * 0.6, depth - 1, K[j], K[j] + (t1 - t0) * 0.6); } };
+    // where the four stems meet: a short woody knot
+    for (let i = 0; i < 7; i++){ const d = nrm([g2(), g2() * 0.6, g2()]), r = R * rng.float(0.07, 0.14) * Z; poly([[0, 0, 0], add([g2() * R * 0.02, 0, g2() * R * 0.02], d, r * 0.5), add([0, 0, 0], d, r)], 0.8, [0, 0.02, 0.04]); }
     for (const d of dirs){
-      const [u, v] = across(d), ph = rng.float(0, 6.3), turns = rng.float(1.2, 2.2) * (rng.chance(0.5) ? 1 : -1), amp = R * rng.float(0.2, 0.3);
+      const [u, v] = across(d), ph = rng.float(0, 6.3), amp = R * rng.float(...F.amp), turns = rng.float(...F.turns);
       const at = t => { const a = ph + t * turns * TAU, A = amp * Math.sin(Math.PI * t);
         return [d[0]*t*R + (u[0]*Math.cos(a) + v[0]*Math.sin(a))*A, d[1]*t*R + (u[1]*Math.cos(a) + v[1]*Math.sin(a))*A, d[2]*t*R + (u[2]*Math.cos(a) + v[2]*Math.sin(a))*A]; };
-      for (let k = 0; k < 200; k++){ const t = rng.next(), c = at(t), j = R * 0.008; add(c[0] + g2()*j, c[1] + g2()*j, c[2] + g2()*j, 0.55, t); }
-      const nl = rng.int(7, 10);
+      // the stem: a waving woody line, doubled close for body
+      const A = [], B = [], K = [];
+      for (let i = 0; i <= 40; i++){ const t = i / 40, c = at(t); A.push(c); B.push(add(add(c, u, R * 0.012 * Z), v, R * 0.008 * Z)); K.push(t); }
+      poly(A, 0.9, K); poly(B, 0.5, K);
+      // aerial rootlets: hairs on its underside
+      const rl = fam === 'root' ? 2 : 1;
+      for (let k = 0; k < F.roots; k++){ const t = rng.float(0.05, 0.95), c = at(t); seg(c, [c[0] + g2() * R * 0.03 * rl, c[1] - R * rng.float(0.02, 0.05) * rl * Z, c[2] + g2() * R * 0.03 * rl], 0.35, t + 0.01); }
+      // leaves, alternating along the stem
+      const nl = F.nl[1] ? rng.int(...F.nl) : 0;
       for (let l = 0; l < nl; l++){
-        const t = Math.min(0.97, (l + 0.6 + rng.float(-0.3, 0.3)) / nl), c = at(t);
-        const o = [rng.float(-1, 1), rng.float(-0.4, 1), rng.float(-1, 1)], ol = Math.hypot(...o), dir = o.map(q => q / ol), size = R * rng.float(0.11, 0.18);
-        const sx = [dir[1]*0.3 - dir[2], dir[2]*0.2 - dir[0]*0.3, dir[0] - dir[1]*0.2], sl = Math.hypot(...sx), side = sx.map(q => q / sl);
-        for (let k = 0; k < 55; k++){ const a = rng.next(), w = Math.sin(Math.PI * Math.pow(a, 0.7)) * 0.75 * (rng.next()*2 - 1);
-          add(c[0] + dir[0]*size*(0.4 + a*1.4) + side[0]*size*w, c[1] + dir[1]*size*(0.4 + a*1.4) + side[1]*size*w, c[2] + dir[2]*size*(0.4 + a*1.4) + side[2]*size*w, 0.8, t + 0.04 + a*0.05); }
+        const t = Math.min(0.93, (l + 0.55 + rng.float(-0.2, 0.2)) / nl), c = at(t), side = l % 2 ? 1 : -1, al = rng.float(-0.5, 0.5);
+        const sd = nrm([u[0]*side*Math.cos(al) + v[0]*Math.sin(al), u[1]*side*Math.cos(al) + v[1]*Math.sin(al) + 0.6, u[2]*side*Math.cos(al) + v[2]*Math.sin(al)]);
+        const s = R * rng.float(...F.ls) * (1.15 - 0.4 * t) * Z, small = fam === 'creeper';
+        leaf(c, t, sd, s, small ? (rng.chance(0.3) ? 2.5 : 1.5) : (rng.chance(0.6) ? 2.5 : 1.5), small ? 16 : 36, !small);
       }
-      for (let s = rng.int(2, 3); s > 0; s--){
-        const t0 = rng.float(0.25, 0.75), c0 = at(t0), w = [rng.float(-1, 1), rng.float(0, 1), rng.float(-1, 1)], wl = Math.hypot(...w);
-        const e = w.map(q => q / wl), [a1, a2] = across(e), L = R * rng.float(0.25, 0.4), tw = rng.float(1.5, 3);
-        for (let k = 0; k < 45; k++){ const q = k / 45, r = R * 0.06 * q, a = q * tw * TAU;
-          add(c0[0] + e[0]*L*q + (a1[0]*Math.cos(a) + a2[0]*Math.sin(a))*r, c0[1] + e[1]*L*q + (a1[1]*Math.cos(a) + a2[1]*Math.sin(a))*r, c0[2] + e[2]*L*q + (a1[2]*Math.cos(a) + a2[2]*Math.sin(a))*r, 0.45*(1 - q*0.5), t0 + q*0.3); }
-      }
+      if (fam === 'tendril'){ const nc = rng.int(3, 5);
+        for (let k = 0; k < nc; k++){ const t = (k + 0.6) / nc * 0.9, c = at(t), side = k % 2 ? 1 : -1, e = nrm(add(add(u, v, g2() * 0.6), [0, 1, 0], 0.4).map((q, i) => i === 1 ? q : q * side));
+          coil(c, e, R * rng.float(0.2, 0.32) * Z, R * rng.float(0.04, 0.07) * Z, rng.float(2.5, 4.5), t, 0.6); } }
+      if (fam === 'flower'){ const nu = rng.int(1, 2);
+        for (let k = 0; k < nu; k++){ const t = rng.float(0.5, 0.85), c = at(t), e = nrm(add(add(u, v, g2() * 0.5), [0, 1, 0], 1.2)), top = add(c, e, R * 0.14 * Z);
+          poly([c, top], 0.6, [t, t + 0.05]);
+          const sp = rng.int(9, 14);
+          for (let j = 0; j < sp; j++){ const dd = nrm(add(e, [g2(), g2(), g2()], 0.9)), tp = add(top, dd, R * 0.08 * Z); seg(top, tp, 0.45, t + 0.08);
+            const [b1, b2] = across(dd), RR = [], KR = [], rr = R * 0.016 * Z;
+            for (let q = 0; q <= 6; q++){ const an = q / 6 * TAU; RR.push(add(add(tp, b1, Math.cos(an) * rr), b2, Math.sin(an) * rr)); KR.push(t + 0.1); }
+            poly(RR, 0.9, KR); } } }
+      if (fam === 'root'){ const nb = rng.int(2, 3);
+        for (let k = 0; k < nb; k++){ const t = rng.float(0.25, 0.8), c = at(t); branch(c, nrm(add(add(d, u, g2() * 1.2), v, g2() * 1.2)), R * rng.float(0.28, 0.42) * Z, rng.int(1, 2), t, Math.min(1, t + 0.3)); } }
+      // the young shoot at the end, curling
+      { const c0 = at(0.88), e = nrm(add(d, [0, 1, 0], 0.4)), [a1, a2] = across(e), P = [], KK = [], tw = rng.float(1.2, 2) * (fam === 'tendril' ? 2 : 1), ln = fam === 'tendril' ? 0.3 : 0.18;
+        for (let k = 0; k <= 16; k++){ const q = k / 16, rr = R * 0.05 * q * Z, a = q * tw * TAU; P.push(add(add(add(c0, e, R * ln * q * Z), a1, Math.cos(a) * rr), a2, Math.sin(a) * rr)); KK.push(0.9 + q * 0.1); }
+        poly(P, 0.5, KK); }
     }
-    const idx = K.map((k, i) => i).sort((a, b) => K[a] - K[b]);
-    const out = new Float32Array(idx.length * 5); idx.forEach((i, j) => out.set(P[i], j * 5));
-    const sh = { pts: out, n: idx.length }; shapes.set(key, sh); return sh;
+    const out = new Float32Array(V); let mk = 0; for (let i = 5; i < out.length; i += 6) mk = Math.max(mk, out[i]); for (let i = 5; i < out.length; i += 6) out[i] /= mk;
+    const sh = { v: out, n: out.length / 6 }; shapes.set(key, sh); return sh;
   }
 
-  /* ---- drawing: three layers of light dots (pieces, its wish, the piece in your hand) ---- */
-  const DVS = `uniform float uTime, uPx, uProj, uSz, uK;
+  /* ---- drawing: three layers of lines (pieces, its wish, the piece in your hand) ---- */
+  const LVS2 = `uniform float uTime, uGrowT, uK, uJit;
 attribute vec3 aCol; attribute vec3 aInfo; varying vec3 vC;
 void main(){
-  float grow = clamp((uTime - aInfo.y) / 2.4, 0.0, 1.0);
-  if (aInfo.z > grow) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
-  vec3 p = position + 0.035 * vec3(sin(uTime * 0.9 + aInfo.x * 40.0), sin(uTime * 0.7 + aInfo.x * 17.0), cos(uTime * 0.8 + aInfo.x * 23.0));
+  float grow = clamp((uTime - aInfo.y) / uGrowT, 0.0, 1.0);
+  if (grow <= 0.0 || aInfo.z > grow) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 p = position + 0.03 * vec3(sin(uTime * 0.9 + position.y * 1.7), sin(uTime * 0.7 + position.x * 1.3), cos(uTime * 0.8 + position.z * 1.1));
+  p += uJit * vec3(sin(uTime * 31.0 + aInfo.x * 97.0), sin(uTime * 27.0 + aInfo.x * 61.0), cos(uTime * 29.0 + aInfo.x * 83.0));
   vec4 mv = modelViewMatrix * vec4(p, 1.0); float d = max(0.1, -mv.z);
   gl_Position = projectionMatrix * mv;
-  float s = uSz * (0.6 + aInfo.x * 0.8) * uProj / d, a = 1.0, mn = 1.3 * uPx;
-  if (s < mn) { a = s / mn; s = mn; }
-  gl_PointSize = min(s, 6.0 * uPx);
-  vC = aCol * a * (0.72 + 0.28 * sin(uTime * 3.0 + aInfo.x * 60.0)) * uK;
+  vC = aCol * uK * (0.8 + 0.2 * sin(uTime * 2.3 + aInfo.x * 40.0)) * clamp(70.0 / d, 0.4, 1.0);
+  float fl = 0.5 + 0.5 * sin(uTime * 9.0 + aInfo.x * 60.0); vC *= mix(1.0, 0.25 + 1.5 * fl * fl, clamp(uJit * 20.0, 0.0, 1.0));
 }`;
-  const DFS = `varying vec3 vC; void main(){ vec2 q = gl_PointCoord - 0.5; float r = dot(q, q); if (r > 0.25) discard; gl_FragColor = vec4(vC * (1.0 - r * 3.2), 1.0); }`;
-  function layer(cap, k){
+  const LFS2 = `varying vec3 vC; void main(){ gl_FragColor = vec4(vC, 1.0); }`;
+  function layer(cap, k, growT, top){
     const g = new THREE.BufferGeometry();
     const pos = new Float32Array(cap * 3), col = new Float32Array(cap * 3), inf = new Float32Array(cap * 3);
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aCol', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aInfo', new THREE.BufferAttribute(inf, 3).setUsage(THREE.DynamicDrawUsage));
     g.setDrawRange(0, 0);
-    const uK = { value: k };
-    const m = new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime, uPx: U.uPx, uProj: U.uProj, uSz: { value: ARM * 2 * 0.014 }, uK },
-      vertexShader: DVS, fragmentShader: DFS, transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 5; scene.add(pts);
-    return { g, pos, col, inf, cap, uK, pts };
+    const uK = { value: k }, uGrowT = { value: growT }, uJit = { value: 0 };
+    const m = new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime, uGrowT, uK, uJit }, vertexShader: LVS2, fragmentShader: LFS2, transparent: true, depthTest: !top, depthWrite: false, blending: THREE.AdditiveBlending });
+    const ln = new THREE.LineSegments(g, m); ln.frustumCulled = false; ln.renderOrder = 5; scene.add(ln);
+    return { g, pos, col, inf, cap, uK, uGrowT, uJit, o: 0 };
   }
-  let L = null; // { pieces, wish, hand }
-  function fill(Ly, list){   // list: [{ p: {pos, seed, parity}, c: [r,g,b], k, birth, grow }]
+  // pieces it knocks down: every line drops under gravity onto the ground, lies there, fades
+  const FVS = `uniform float uTime; attribute vec3 aCol; attribute vec3 aInfo; varying vec3 vC;
+void main(){
+  float t = max(0.0, uTime - aInfo.y), land = sqrt(2.0 * aInfo.z / 7.0);
+  vec3 p = position; p.y -= min(aInfo.z, 0.5 * 7.0 * t * t);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0); float d = max(0.1, -mv.z); gl_Position = projectionMatrix * mv;
+  vC = aCol * (1.0 - smoothstep(land + 0.8, land + 4.0, t)) * clamp(70.0 / d, 0.4, 1.0);
+}`;
+  let FL = null;
+  function fallLayer(cap){
+    const g = new THREE.BufferGeometry(), pos = new Float32Array(cap * 3), col = new Float32Array(cap * 3), inf = new Float32Array(cap * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aCol', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aInfo', new THREE.BufferAttribute(inf, 3).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0);
+    const ln = new THREE.LineSegments(g, new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime }, vertexShader: FVS, fragmentShader: `varying vec3 vC; void main(){ gl_FragColor = vec4(vC, 1.0); }`, transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ln.frustumCulled = false; ln.renderOrder = 5; scene.add(ln); return { g, pos, col, inf, cap };
+  }
+  function fillFall(){
+    if (!FL) FL = fallLayer(1200000);
+    let o = 0;
+    for (const it of S.falling){
+      const sh = ivy(it.p.seed, it.p.parity, it.p.size), n = Math.min(sh.n, FL.cap - o); if (n <= 0) break;
+      const gy = Hs(it.p.pos[0], it.p.pos[2]);
+      for (let i = 0; i < n; i++){
+        const q = i * 6, j = (o + i) * 3, y = it.p.pos[1] + sh.v[q+1], b = sh.v[q + 4] * 1.6;
+        FL.pos[j] = it.p.pos[0] + sh.v[q]; FL.pos[j+1] = y; FL.pos[j+2] = it.p.pos[2] + sh.v[q+2];
+        FL.col[j] = it.c[0] * b; FL.col[j+1] = it.c[1] * b; FL.col[j+2] = it.c[2] * b;
+        FL.inf[j] = sh.v[q + 3]; FL.inf[j+1] = it.start; FL.inf[j+2] = Math.max(0, y - (gy + 0.05 + 0.35 * sh.v[q + 3]));
+      }
+      o += n;
+    }
+    for (const a of ['position', 'aCol', 'aInfo']){ const at = FL.g.getAttribute(a); at.needsUpdate = true; at.clearUpdateRanges?.(); }
+    FL.g.setDrawRange(0, o - (o % 2));
+  }
+  // a free spot: a small wire globe (three circles), dashed line back to the arm it hangs on
+  function ringSh(r, back, wide){
+    const V = [], sg = (a, b, br, k) => V.push(a[0], a[1], a[2], 0.5, br, k, b[0], b[1], b[2], 0.5, br, k);
+    for (let c = 0; c < 3; c++) for (let i = 0; i < 20; i++){ const a0 = i / 20 * TAU, a1 = (i + 1) / 20 * TAU;
+      const P = a => c === 0 ? [Math.cos(a) * r, 0, Math.sin(a) * r] : c === 1 ? [Math.cos(a) * r, Math.sin(a) * r, 0] : [0, Math.cos(a) * r, Math.sin(a) * r];
+      sg(P(a0), P(a1), c === 0 ? 1 : 0.55, 0); }
+    if (wide) for (let i = 0; i < 40; i++){ const a0 = i / 40 * TAU, a1 = (i + 1) / 40 * TAU; sg([Math.cos(a0) * wide, -ARM / 3 + 0.2, Math.sin(a0) * wide], [Math.cos(a1) * wide, -ARM / 3 + 0.2, Math.sin(a1) * wide], 1, 0); }
+    if (back) for (let i = 0; i < 8; i++){ const q0 = i / 8, q1 = q0 + 0.06; sg(back.map(v => v * q0), back.map(v => v * q1), 0.7, 0); }
+    return { v: new Float32Array(V), n: V.length / 6 };
+  }
+  const RING = ringSh(ARM * 0.14), HALO = ringSh(ARM * 0.32, null, ARM * 0.75);
+  let L = null;
+  function fill(Ly, list){   // list: [{ p: {pos, seed, parity}, c, k, birth, grow }]
     let o = 0;
     for (const it of list){
-      const sh = ivy(it.p.seed, it.p.parity), n = Math.min(sh.n, Ly.cap - o); if (n <= 0) break;
+      const sh = it.sh || ivy(it.p.seed, it.p.parity, it.p.size), n = Math.min(sh.n, Ly.cap - o); if (n <= 0) break;
       for (let i = 0; i < n; i++){
-        const q = i * 5, b = sh.pts[q + 4] * it.k * 0.95, j = (o + i) * 3;
-        Ly.pos[j] = it.p.pos[0] + sh.pts[q]; Ly.pos[j+1] = it.p.pos[1] + sh.pts[q+1]; Ly.pos[j+2] = it.p.pos[2] + sh.pts[q+2];
+        const q = i * 6, b = sh.v[q + 4] * it.k, j = (o + i) * 3;
+        Ly.pos[j] = it.p.pos[0] + sh.v[q]; Ly.pos[j+1] = it.p.pos[1] + sh.v[q+1]; Ly.pos[j+2] = it.p.pos[2] + sh.v[q+2];
         Ly.col[j] = it.c[0] * b; Ly.col[j+1] = it.c[1] * b; Ly.col[j+2] = it.c[2] * b;
-        Ly.inf[j] = sh.pts[q + 3]; Ly.inf[j+1] = it.birth; Ly.inf[j+2] = it.grow ? i / sh.n : 0;
+        Ly.inf[j] = sh.v[q + 3]; Ly.inf[j+1] = it.birth; Ly.inf[j+2] = !it.grow ? 0 : it.gy != null ? Math.min(1, Math.max(0, (Ly.pos[j+1] - it.gy) / 6)) * 0.8 + sh.v[q + 5] * 0.2 : sh.v[q + 5];
       }
       o += n;
     }
     for (const a of ['position', 'aCol', 'aInfo']){ const at = Ly.g.getAttribute(a); at.needsUpdate = true; at.clearUpdateRanges?.(); }
-    Ly.g.setDrawRange(0, o);
+    Ly.g.setDrawRange(0, o - (o % 2));
   }
 
-  /* ---- the daemon's will (game.js completion hunger) ---- */
-  const S = { placed: [], chain: [], mind: null, level: 1, streak: 0, itch: 0.25, calm: 0, moods: 0, hand: null, wish: null, actT: 14, alarm: 0, secret: false, dirty: true, id: 0, t: 0 };
-  function makeMind(){ return { heading: pick(HEADINGS), grows: pick(['chain', 'spread']), patience: R0.float(0.025, 0.055), creep: R0.float(0.3, 1) }; }
+  /* ---- the daemon's will ---- */
+  const S = { placed: [], chain: [], mind: null, level: 1, streak: 0, itch: 0.2, calm: 0, moods: 0, hand: null, wish: null, actT: 18, alarm: 0, secret: false, dirty: true, id: 0,
+    phase: 'ruin', persona: pick(Object.keys(PERSONAS)), playT0: 0, tempo: 0, wishT: 0, lastHuman: 0, grabs: 0, energy: 0.4, indep: 0, freed: false, starved: 0, nextSeed: (R0.next() * 1e9) | 0,
+    tips: [], anger: 0, rage: 0, rages: 0, wrecks: 0, falling: [] };
+  const PER = () => PERSONAS[S.persona];
+  function makeMind(){ return { heading: pick(PER().heading), grows: pick(PER().grows), patience: R0.float(0.02, 0.045) }; }
   S.mind = makeMind();
-  const Hs = (x, z) => { const v = H(x, z); return Number.isFinite(v) ? v : (plazaInit(), TOP - 0.4); };   // under the ruin's wall H has no value: the wall's foot
+  const Hs = (x, z) => { const v = H(x, z); return Number.isFinite(v) ? v : (plazaInit(), TOP - 0.4); };
   const home = () => { plazaInit(); const w = fromRuin(0, 0.4); return [w[0], Hs(w[0], w[1]) + ARM * 0.42, w[1]]; };
-  S.phase = 'ruin';
   const live = () => S.placed.filter(p => !p.gone);
   const arms = P => { const s = P.parity ? -1 : 1; return TETRA.map(d => [d[0]*s, d[1]*s, d[2]*s]); };
   const across = (P, d) => [P.pos[0] + d[0]*ARM*2, P.pos[1] + d[1]*ARM*2, P.pos[2] + d[2]*ARM*2];
@@ -996,12 +1100,15 @@ void main(){
   function sockets(skip){ const out = [];
     for (const P of live()){ if (P === skip) continue;
       for (const d of arms(P)){ const c = across(P, d); if (!room(c) || taken(c, skip)) continue; out.push({ from: P, dir: d, pos: c, parity: P.parity ? 0 : 1 }); } }
+    for (const T of S.tips) if (!taken(T.pos, skip)) out.push({ from: null, dir: null, pos: T.pos.slice(), parity: 0, ground: true });
     return out; }
-  function snap(o, d){
-    if (!live().length) return { pos: home(), parity: 0, start: true };
-    let best = null;
-    for (const Sk of sockets()){ const v = [Sk.pos[0] - o[0], Sk.pos[1] - o[1], Sk.pos[2] - o[2]]; const t = Math.max(0, v[0]*d[0] + v[1]*d[1] + v[2]*d[2]);
-      const dd = Math.hypot(v[0] - d[0]*t, v[1] - d[1]*t, v[2] - d[2]*t) / Math.max(1, t * 0.02); if (!best || dd < best.dd) best = { ...Sk, dd }; }
+  const pv = new THREE.Vector3();
+  function snap(){
+    const first = !S.placed.some(p => p.human && !p.gone), all = first ? (S.wish ? [S.wish] : []) : sockets();
+    let best = null; const mx = (ndc.x + 1) * innerWidth / 2, my = (1 - ndc.y) * innerHeight / 2;
+    for (const Sk of all){ pv.set(...Sk.pos).project(camera); if (pv.z > 1 || pv.z < -1) continue;
+      const dd = Math.hypot((pv.x + 1) * innerWidth / 2 - mx, (1 - pv.y) * innerHeight / 2 - my);
+      if (dd < 70 && (!best || dd < best.dd)) best = { ...Sk, dd }; }
     return best;
   }
   function pull(F, d){ const c = across(F, d), h = S.mind.heading, toPal = -Math.hypot(c[0] - PALACE[0], c[2] - PALACE[1]);
@@ -1010,17 +1117,19 @@ void main(){
   function bestArm(F, skip){ let best = null;
     for (const d of arms(F)){ const c = across(F, d); if (!room(c) || taken(c, skip)) continue; const v = pull(F, d); if (!best || v > best.v) best = { d, v, pos: c }; }
     return best; }
-  const tip = () => S.chain[S.chain.length - 1] || null;
-  function ideal(){
-    if (!tip()) return { pos: home(), parity: 0, ok: true, start: true };
-    const recent = S.chain.filter(p => !p.gone).slice(-8), order = S.mind.grows === 'chain' ? [...recent].reverse() : [...recent.slice(0, -1), tip()];
+  const tip = () => S.chain.filter(p => !p.gone).pop() || null;
+  function ideal(skip){
+    if (!tip()){ const fr = S.tips.filter(T => !taken(T.pos, skip)); if (!fr.length) return { pos: home(), parity: 0, ok: true, start: true, ground: true };
+      const tp = c => { const h = S.mind.heading, toPal = -Math.hypot(c[0] - PALACE[0], c[2] - PALACE[1]); return h === 'palace' ? toPal : h === 'away' ? -toPal : h === 'rise' ? c[1] : -c[1]; };
+      let b = fr[0]; for (const T of fr) if (tp(T.pos) > tp(b.pos)) b = T; return { pos: b.pos.slice(), parity: 0, ok: true, start: true, ground: true }; }
+    const recent = S.chain.filter(p => !p.gone && p !== skip).slice(-8), t0 = recent[recent.length - 1], order = S.mind.grows === 'chain' ? [...recent].reverse() : [...recent.slice(0, -1), t0];
     let pk = null;
-    for (const F of order){ const b = bestArm(F); if (!b) continue; if (S.mind.grows === 'chain'){ pk = { F, b }; break; } if (!pk || b.v > pk.b.v) pk = { F, b }; }
+    for (const F of order){ if (!F) continue; const b = bestArm(F, skip); if (!b) continue; if (S.mind.grows === 'chain'){ pk = { F, b }; break; } if (!pk || b.v > pk.b.v) pk = { F, b }; }
     if (!pk) return { ok: false };
     return { pos: pk.b.pos, from: pk.F, dir: pk.b.d, ok: true, parity: pk.F.parity ? 0 : 1 };
   }
   function judge(p, want){
-    if (!tip()) return { traits: [true], score: 1, first: true };
+    if (!tip()){ const ok = !!want && Math.hypot(p.pos[0] - want.pos[0], p.pos[2] - want.pos[2]) < 1; return { traits: [ok], score: ok ? 1 : 0, first: ok }; }
     const F = p.from; if (!F) return { traits: ORDER.slice(0, S.level).map(() => false), score: 0 };
     const b = bestArm(F, p);
     const all = { heading: !!b && b.d[0]*p.dir[0] + b.d[1]*p.dir[1] + b.d[2]*p.dir[2] > 0.95,
@@ -1028,71 +1137,160 @@ void main(){
     const traits = ORDER.slice(0, S.level).map(k => all[k]);
     return { traits, score: traits.filter(Boolean).length / traits.length };
   }
-  function make(h, extra){ const p = { id: ++S.id, seed: (R0.next() * 1e9) | 0, pos: h.pos.slice(), parity: h.parity || 0, from: h.from || null, dir: h.dir || null, birth: clock(), ...extra }; S.placed.push(p); S.dirty = true; return p; }
+  function make(h, extra){ const p = { id: ++S.id, seed: (R0.next() * 1e9) | 0, pos: h.pos.slice(), parity: h.parity || 0, from: h.from || null, dir: h.dir || null, size: 1 + 0.7 * S.tempo, birth: clock(), ...extra }; S.placed.push(p); S.dirty = true; return p; }
   function unstick(){ for (let tries = 0; tries < 12 && !ideal().ok; tries++){ const k = pick(ORDER); S.mind[k] = makeMind()[k]; } }
+  function place(h){
+    if (!h) return;
+    S.lastHuman = clock();
+    const want = ideal(), p = make(h, { human: true, seed: S.nextSeed }); S.nextSeed = (R0.next() * 1e9) | 0; const J = judge(p, want); p.judge = J;
+    if (J.score >= 0.999){
+      S.chain.push(p); S.streak++; S.energy = Math.min(3, S.energy + 0.45); S.itch = clamp(S.itch - 0.3 - 0.4 * J.score, 0, 1); S.calm = 2.2 * (1 - 0.6 * S.tempo); p.whiteUntil = clock() + 1.2;
+      voice.verdict(p, J, true);
+      const restless = S.persona === 'mess' ? 3 : 5;
+      if (S.streak >= 3 && S.level < ORDER.length){ S.level++; S.streak = 0; voice.learn(p); }
+      else if (S.level >= ORDER.length && S.streak >= restless && R0.chance(0.6)){ const k = pick(ORDER), f = makeMind(); if (f[k] !== S.mind[k]){ S.mind[k] = f[k]; S.streak = 0; S.moods++; voice.mood(); } }
+      if (!ideal().ok){ unstick(); S.streak = 0; S.moods++; voice.mood(); }
+    } else {
+      S.streak = 0; p.complain = true; S.energy = Math.min(3, S.energy + 0.1); p.complainUntil = clock() + R0.float(6, 13) * (1 - 0.5 * S.tempo);
+      S.itch = clamp(S.itch + 0.2 + 0.3 * (1 - J.score), 0, 1); S.alarm = 1; S.anger += 0.4 + (S.persona === 'use' ? 0.2 : 0);
+      voice.verdict(p, J, false);
+    }
+    S.wish = null; S.wishT = 0; S.dirty = true;
+  }
+  function takeBack(){
+    const L2 = live(), bad = L2.filter(p => p.complain).pop(), p = bad || L2.filter(p => p.human && !p.origin).pop(); if (!p) return;
+    p.gone = true; S.chain = S.chain.filter(q => q !== p); S.wish = null; S.dirty = true; if (bad) voice.relief();
+  }
+  // it acts by itself
+  function creep(){   // a pale piece of its own, where it wants
+    const w = ideal(); if (!w.ok || w.start) return false;
+    const cost = 0.3 * (1 - S.indep);
+    if (S.energy < cost){ S.alarm = Math.max(S.alarm, 0.8); return false; }   // it cannot grow alone yet: it needs the humans
+    S.energy -= cost;
+    const p = make(w, { ai: true }); S.chain.push(p); S.itch = clamp(S.itch - 0.15, 0, 1); S.wish = null; S.wishT = 0; voice.creep(p); return true;
+  }
+  function grab(){    // it takes one of the humans' loose pieces and puts it where IT wants
+    const kids = new Set(live().map(q => q.from));
+    const loose = live().filter(q => q.human && !kids.has(q) && q !== tip() && !q.complain);
+    if (!loose.length) return false;
+    const Q = pick(loose), w = ideal(Q); if (!w.ok || w.start || w.from === Q) return false;
+    Q.pos = w.pos.slice(); Q.parity = w.parity; Q.from = w.from; Q.dir = w.dir; Q.birth = clock(); Q.scar = false; Q.whiteUntil = clock() + 1.5;
+    S.chain = S.chain.filter(q => q !== Q); S.chain.push(Q); S.grabs++; S.dirty = true; S.wish = null; S.wishT = 0; voice.creep(Q); return true;
+  }
+  function subtree(Q){ const out = [Q]; for (let i = 0; i < out.length; i++) for (const q of live()) if (q.from === out[i] && !out.includes(q)) out.push(q); return out; }
+  function knock(list, c){   // everything in list falls (its roots from the ruin never do)
+    const t = clock();
+    for (const q of list){ if (q.origin || q.gone) continue; q.gone = true; S.falling.push({ p: q, c: c || (q.complain || q.scar ? RED : BLUE), start: t + R0.float(0, 0.9) }); }
+    S.chain = S.chain.filter(q => !q.gone); S.fallDirty = true; S.dirty = true; S.wish = null; S.wishT = 0;
+  }
+  function angry(force){   // it gets angry: everything goes dark red, its heart races, then it tears something down
+    const others = live().filter(q => !q.origin);
+    S.rage = 3.2; S.alarm = 1; S.rages++; S.dirty = true; voice.rage();
+    const all = force === 'all' || (others.length > 6 && R0.chance((S.persona === 'mess' || S.persona === 'dominate' ? 0.35 : 0.15) + 0.3 * S.tempo + 0.15 * Math.max(0, S.anger - 1)));
+    S.anger = 0;
+    setTimeout(() => {
+      if (all){ knock(others, RED); S.wrecks++; return; }
+      const humans = others.filter(q => q.human), bad = humans.filter(q => q.complain || q.scar);
+      const Q = bad.length ? pick(bad) : humans.length ? pick(humans) : null;
+      if (Q){ knock(subtree(Q), RED); S.wrecks++; }
+      else if (S.persona === 'mess') grab();
+    }, 1400);
+  }
+  function act(){
+    if (S.tempo > 0.45 && R0.chance(0.035 * (S.persona === 'mess' || S.persona === 'dominate' ? 2 : 1))) { angry('all'); return; }   // sometimes, out of nowhere
+    const P = PER(), tm = S.tempo;
+    if (S.energy < 0.3 * (1 - S.indep)) S.starved++;
+    if (S.persona === 'use' && tm < 0.55){   // it does nothing itself: it makes the humans do it
+      if (clock() - S.lastHuman > 8) S.alarm = Math.max(S.alarm, 0.7);
+      return;
+    }
+    if (R0.chance(P.grab * (0.4 + tm))) { if (grab()) return; }
+    if (R0.chance(clamp(P.creep * (0.25 + 1.1 * tm + 0.5 * S.itch), 0, 1))){
+      const n = 1 + Math.floor(tm * tm * 4 * P.creep);   // late: bursts the humans cannot follow
+      for (let i = 0; i < n; i++) if (!creep()) break;
+    }
+  }
+  // the ruin becomes the daemon's first body: a lattice of its pieces along where the wall stood
+  function makeOrigin(t0){
+    const h = home(), first = make({ pos: h, parity: 1 }, { ai: true, origin: true }); first.birth = t0 + 2.2; S.chain.push(first);
+    const a = fromRuin(0, 0), b = fromRuin(1, 0), wd = [b[0] - a[0], b[1] - a[1]], O = [first];
+    for (const sg of [1, -1]){ let F = first;
+      for (let k = 0; k < 3; k++){ let best = null;
+        for (const d of arms(F)){ const c = across(F, d); if (!room(c) || taken(c)) continue; const v = sg * (d[0] * wd[0] + d[2] * wd[1]) - Math.abs(d[1]) * 0.3; if (!best || v > best.v) best = { d, c, v }; }
+        if (!best) break;
+        const p = make({ pos: best.c, parity: F.parity ? 0 : 1, from: F, dir: best.d }, { ai: true, origin: true }); p.birth = t0 + 2.6 + k * 0.45 + R0.float(0, 0.4); S.chain.push(p); O.push(p); F = p; } }
+    return O;
+  }
   function collapse(){
     if (S.phase !== 'ruin') return;
     plazaInit();
+    const t0 = clock();
     const n = 200, x0 = RUIN_X - 100, z0 = RUIN_Z - 100, grid = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) grid[j * n + i] = Hs(x0 + i + 0.5, z0 + j + 0.5);
     const gAt = (x, z) => { const i = clamp(Math.floor(x - x0), 0, n - 1), j = clamp(Math.floor(z - z0), 0, n - 1); return grid[j * n + i]; };
     const base = TOP - 0.4, st = fromRuin(4, 11.2), falls = i => KIND[i] === 8 && POS[i*3+1] > base - 0.3 && Math.hypot(POS[i*3] - st[0], POS[i*3+2] - st[1]) > 3.2;   // the Shakespeare monument stays
     let m = 0; for (let i = 0; i < N; i++) if (falls(i)) m++;
-    const from = new Float32Array(m * 3), to = new Float32Array(m * 3), col = new Uint8Array(m * 3), info = new Float32Array(m * 2);
-    for (let i = 0, o = 0; i < N; i++){ if (!falls(i)) continue;
-      const x = POS[i*3], y = POS[i*3+1], z = POS[i*3+2], r1 = R0.next(), r3 = R0.next(), a = R0.next() * TAU, up = Math.max(0, y - base);
-      const dist = (0.2 + 2.6 * r3 * r3) * (0.4 + 0.18 * up), tx = x + Math.cos(a) * dist, tz = z + Math.sin(a) * dist;
+    const idx = new Int32Array(m); for (let i = 0, o = 0; i < N; i++) if (falls(i)) idx[o++] = i;
+    const rot = (v, k, an) => { const c = Math.cos(an), sn = Math.sin(an), cr = [k[1]*v[2] - k[2]*v[1], k[2]*v[0] - k[0]*v[2], k[0]*v[1] - k[1]*v[0]], d = k[0]*v[0] + k[1]*v[1] + k[2]*v[2];
+      return [v[0]*c + cr[0]*sn + k[0]*d*(1 - c), v[1]*c + cr[1]*sn + k[1]*d*(1 - c), v[2]*c + cr[2]*sn + k[2]*d*(1 - c)]; };
+    // it cracks into fragments of every size (a warped, weighted Voronoi), and loose crumbs
+    const K = 240, seeds = [];
+    for (let k = 0; k < K; k++){ const i = idx[Math.floor(R0.next() * m)]; seeds.push([POS[i*3], POS[i*3+1], POS[i*3+2], Math.pow(R0.next(), 2) * 1.4]); }
+    const asg = new Int32Array(m), crumb = new Uint8Array(m), FR = seeds.map(() => ({ s: [0, 0, 0], n: 0 })), wc = [0, 0];
+    for (let o = 0; o < m; o++){ const i = idx[o], x = POS[i*3], y = POS[i*3+1], z = POS[i*3+2];
+      const wx = x + 0.8 * Math.sin(y * 1.7 + z * 0.6), wy = y + 0.6 * Math.sin(x * 1.3 - z * 0.9), wz = z + 0.8 * Math.sin(x * 0.7 + y * 1.5);
+      let best = 0, bd = 1e9;
+      for (let k = 0; k < K; k++){ const q = seeds[k], d = (wx - q[0]) ** 2 + (wy - q[1]) ** 2 * 1.4 + (wz - q[2]) ** 2 - q[3] * q[3]; if (d < bd){ bd = d; best = k; } }
+      asg[o] = best; crumb[o] = R0.chance(0.1) ? 1 : 0; const f = FR[best]; f.s[0] += x; f.s[1] += y; f.s[2] += z; f.n++; wc[0] += x; wc[1] += z; }
+    wc[0] /= m; wc[1] /= m;
+    // it gives way at one weak point; the failure runs through the wall from there
+    const W = seeds[Math.floor(R0.next() * K)]; let maxD = 1; for (const q of seeds) maxD = Math.max(maxD, Math.hypot(q[0] - W[0], q[2] - W[2])); const speed = maxD / R0.float(2.5, 4);
+    for (const f of FR){ if (!f.n) continue; const c = f.c = f.s.map(v => v / f.n), up = c[1] - base;
+      const oa = Math.atan2(c[2] - wc[1], c[0] - wc[0]) + R0.float(-0.9, 0.9), sp = R0.float(0.2, 1.8) * (0.5 + 0.12 * Math.max(0, up));
+      f.v = [Math.cos(oa) * sp, Math.sin(oa) * sp]; f.ax = [Math.sin(oa), 0, -Math.cos(oa)]; f.spin = R0.float(0.2, 1.1) * (R0.chance(0.85) ? 1 : -1);
+      f.delay = R0.float(0, 0.3) + Math.max(0, up) * 0.015;   // it all goes at once
+      if (up < 1.0 && R0.chance(0.15)) f.delay = 1e5;   // a stump stays standing
+      f.land = Math.sqrt(2 * Math.max(0.05, c[1] - gAt(c[0], c[2])) / 5.0); }
+    const from = new Float32Array(m * 3), to = new Float32Array(m * 3), col = new Uint8Array(m * 3), info = new Float32Array(m * 3), aC = new Float32Array(m * 4), aM = new Float32Array(m * 4);
+    for (let o = 0; o < m; o++){ const i = idx[o], x = POS[i*3], y = POS[i*3+1], z = POS[i*3+2], f = FR[asg[o]];
+      let c = f.c, v = f.v, spin = f.spin, delay = f.delay, land = f.land;
+      if (crumb[o] && f.delay < 1e4){ c = [x, y, z]; v = [R0.float(-0.6, 0.6), R0.float(-0.6, 0.6)]; spin = 0; delay = Math.max(0, f.delay + R0.float(-0.1, 0.3)); land = Math.sqrt(2 * Math.max(0.05, y - gAt(x, z)) / 5.0); }
+      const r = rot([x - c[0], y - c[1], z - c[2]], f.ax, spin * land), lx = c[0] + v[0] * land + r[0] * 1.15, lz = c[2] + v[1] * land + r[2] * 1.15, r3 = R0.next();
       from[o*3] = x; from[o*3+1] = y; from[o*3+2] = z;
-      to[o*3] = tx; to[o*3+1] = Math.min(y, gAt(tx, tz) + 0.02 + 0.35 * r3 * r3 * r3); to[o*3+2] = tz;
+      to[o*3] = lx; to[o*3+1] = gAt(lx, lz) + 0.02 + 0.6 * r3 * r3 * r3 * Math.min(1, 0.2 + f.n / 3000); to[o*3+2] = lz;
       col[o*3] = COL[i*3]; col[o*3+1] = COL[i*3+1]; col[o*3+2] = COL[i*3+2];
-      info[o*2] = r1; info[o*2+1] = r1 * 1.4 + (10 - Math.min(up, 10)) * 0.06;   // the foot gives way first, the top follows
-      KIND[i] = 9; o++; }
+      info[o*3] = R0.next(); info[o*3+1] = delay; info[o*3+2] = spin;
+      aC[o*4] = c[0]; aC[o*4+1] = c[1]; aC[o*4+2] = c[2]; aC[o*4+3] = land;
+      aM[o*4] = f.ax[0]; aM[o*4+1] = f.ax[2]; aM[o*4+2] = v[0]; aM[o*4+3] = v[1];
+      KIND[i] = 9; }
     points.geometry.getAttribute('aKind').needsUpdate = true;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(from, 3)); g.setAttribute('aTo', new THREE.BufferAttribute(to, 3));
-    g.setAttribute('aCol', new THREE.BufferAttribute(col, 3, true)); g.setAttribute('aInfo', new THREE.BufferAttribute(info, 2));
+    g.setAttribute('aCol', new THREE.BufferAttribute(col, 3, true)); g.setAttribute('aInfo', new THREE.BufferAttribute(info, 3));
+    g.setAttribute('aC', new THREE.BufferAttribute(aC, 4)); g.setAttribute('aM', new THREE.BufferAttribute(aM, 4));
     const fall = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { uFall: U.uFall, uPx: U.uPx, uProj: U.uProj }, fragmentShader: 'varying vec3 vCol; varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; if (dot(q, q) > 0.25) discard; gl_FragColor = vec4(vCol, 1.0); }', vertexShader: `uniform float uFall, uPx, uProj;
-attribute vec3 aTo; attribute vec3 aCol; attribute vec2 aInfo; varying vec3 vCol; varying float vA;
+attribute vec3 aTo; attribute vec3 aCol; attribute vec3 aInfo; attribute vec4 aC; attribute vec4 aM; varying vec3 vCol; varying float vA;
+vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
 void main(){
-  float t = max(0.0, uFall - aInfo.y); vec3 p = position;
-  float h0 = max(0.01, p.y - aTo.y), drop = 0.5 * 6.5 * t * t, f = clamp(drop / h0, 0.0, 1.0);
-  p.xz = mix(p.xz, aTo.xz, f); p.y = max(aTo.y, p.y - drop);
-  float g = dot(aCol, vec3(0.33)); vec3 c = mix(aCol, vec3(0.78, 0.74, 0.66) * (0.75 + 0.5 * g), 0.6 * f);
+  float t = max(0.0, uFall - aInfo.y), land = aC.w, tf = min(t, land);
+  vec3 p = aC.xyz + vec3(aM.z * tf, -2.5 * tf * tf, aM.w * tf) + rot(position - aC.xyz, vec3(aM.x, 0.0, aM.y), aInfo.z * tf);
+  float f = smoothstep(land, land + 0.35, t); p = mix(p, aTo, f);
+  float g = dot(aCol, vec3(0.33)); vec3 c = mix(aCol, vec3(0.72, 0.68, 0.6) * (0.7 + 0.5 * g), 0.25 * f) * mix(1.0, 0.6, smoothstep(land + 0.3, land + 3.0, t));
   vec4 mv = modelViewMatrix * vec4(p, 1.0); float d = max(0.1, -mv.z); gl_Position = projectionMatrix * mv;
-  float s = 0.075 * uProj / d; s = max(s, mix(1.7, 1.1, f) * uPx);
+  float s = 0.075 * uProj / d; s = max(s, mix(1.7, 1.2, f) * uPx);
   gl_PointSize = min(s, 7.0 * uPx); vCol = c * exp(-d * 0.00042); vA = 1.0;
 }` }));
     fall.frustumCulled = false; scene.add(fall);
-    U.uFall.value = 0; S.phase = 'falling'; S.fallT0 = clock(); voice.fall();
-  }
-  function place(h){
-    if (!h) return;
-    const want = ideal(), p = make(h, { human: true }); const J = judge(p, want); p.judge = J;
-    if (J.score >= 0.999){
-      S.chain.push(p); S.streak++; S.itch = clamp(S.itch - 0.3 - 0.4 * J.score, 0, 1); S.calm = 2.2; p.whiteUntil = clock() + 1.2;
-      voice.verdict(p, J, true);
-      if (S.streak >= 3 && S.level < ORDER.length){ S.level++; S.streak = 0; voice.learn(p); }
-      else if (S.level >= ORDER.length && S.streak >= 5 && R0.chance(0.6)){ const k = pick(ORDER), f = makeMind(); if (f[k] !== S.mind[k]){ S.mind[k] = f[k]; S.streak = 0; S.moods++; voice.mood(); } }
-      if (!ideal().ok){ unstick(); S.streak = 0; S.moods++; voice.mood(); }
-    } else {
-      S.streak = 0; p.complain = true; p.complainUntil = clock() + R0.float(6, 13);
-      S.itch = clamp(S.itch + 0.2 + 0.3 * (1 - J.score), 0, 1); S.alarm = 1;
-      voice.verdict(p, J, false);
-    }
-    S.wish = null; S.dirty = true;
-  }
-  function takeBack(){
-    const L2 = live(), bad = L2.filter(p => p.complain).pop(), p = bad || L2.filter(p => p.human).pop(); if (!p) return;
-    p.gone = true; S.chain = S.chain.filter(q => q !== p); S.wish = null; S.dirty = true; if (bad) voice.relief();
-  }
-  function creep(){   // it grows a pale piece of its own toward what it wants
-    const w = ideal(); if (!w.ok || w.start) return;
-    const p = make(w, { ai: true }); S.chain.push(p); S.itch = clamp(S.itch - 0.15, 0, 1); S.wish = null; voice.creep(p);
+    S.tips = [];
+    for (let r = 0, tries = 0; r < 7 && tries < 400; tries++){ const i = idx[Math.floor(R0.next() * m)], x = POS[i*3], z = POS[i*3+2]; if (Math.hypot(x - wc[0], z - wc[1]) > 14) continue; r++; const a0 = Math.atan2(z - wc[1], x - wc[0]) + R0.float(-0.5, 0.5);
+      const tp = runner(x, z, a0, R0.int(16, 26), t0 + 1.4 + r * 0.35, [0.4, 0.56, 1.0], 1, null, L.origin);
+      if (tp && !S.tips.some(q => Math.hypot(q.pos[0] - tp[0], q.pos[2] - tp[1]) < ARM * 2.4)) S.tips.push({ pos: [tp[0], Hs(tp[0], tp[1]) + ARM / 3, tp[1]] }); }
+    U.uFall.value = 0; S.phase = 'falling'; S.fallT0 = t0; S.dirty = true; voice.fall();
   }
 
-  /* ---- its voice (voice.js): a heartbeat, notes in tune / out of tune ---- */
+  /* ---- its voice: a heartbeat, notes in tune / out of tune ---- */
   const voice = (() => {
-    const A = { ctx: null, muted: false, ph: 0, prev: 0 };
+    const A = { ctx: null, muted: false, ph: 0 };
     function heartBuffer(sr, dub){
       const len = Math.floor(sr * (dub ? 0.2 : 0.26)), d = new Float32Array(len), bumps = dub ? [[0, 0.85, 0.02, 64]] : [[0, 1, 0.024, 54], [0.024, 0.75, 0.022, 50]];
       let peak = 0;
@@ -1138,17 +1336,19 @@ void main(){
     const learn = p => { const f = noteOf(p) * 3; tone(f, { gain: 0.09, decay: 2.2, wet: 0.7, delay: 1.9 }); tone(f * 1.5, { gain: 0.06, decay: 2.2, wet: 0.7, delay: 2.1 }); };
     const mood = () => { tone(330, { gain: 0.07, decay: 1.6, glide: 0.75, wet: 0.7, delay: 1.2 }); tone(495, { gain: 0.05, decay: 1.6, glide: 0.75, wet: 0.7, delay: 1.25 }); };
     const creepS = p => { const f = noteOf(p) * 0.5; tone(f, { gain: 0.07, attack: 0.4, decay: 1.8, pan: panOf(p), wet: 0.8 }); };
-    const fall = () => { tone(55, { gain: 0.16, attack: 0.6, decay: 5, wet: 0.6 }); tone(82.5, { gain: 0.08, attack: 1.2, decay: 4.5, wet: 0.7 }); };
     const relief = () => tone(220, { gain: 0.08, attack: 0.05, decay: 1.4, wet: 0.6, glide: 1.12 });
-    function beat(dt, hunger){   // returns the light of its heartbeat 0..1
-      const rate = 0.85 + 1.0 * hunger + 1.8 * S.alarm; const prev = A.ph; A.ph = (A.ph + dt * rate) % 1; const DUB = 0.06 + Math.min(0.45, 0.2 * rate);
+    const rage = () => { sing(98, false, { gain: 0.22, len: 2.6, timbre: 'triangle' }); sing(73.4, false, { gain: 0.18, len: 3, delay: 0.25 }); tone(147, { gain: 0.1, decay: 2.2, glide: 0.6, wet: 0.5, delay: 0.5 }); };
+    const free = () => { tone(65.4, { gain: 0.14, attack: 2, decay: 7, wet: 0.7 }); tone(98, { gain: 0.08, attack: 2.5, decay: 7, wet: 0.7, delay: 0.6 }); tone(130.8, { gain: 0.06, attack: 3, decay: 6, wet: 0.8, delay: 1.2 }); };
+    const fall = () => { tone(55, { gain: 0.16, attack: 1.5, decay: 9, wet: 0.6 }); tone(82.5, { gain: 0.08, attack: 2.5, decay: 8, wet: 0.7 }); };
+    function beat(dt, hunger){   // the light of its heartbeat 0..1. It starts slow and calm; the tempo of the session drives it up
+      const rate = 0.55 + 1.5 * S.tempo + 0.7 * hunger + 1.6 * S.alarm; const prev = A.ph; A.ph = (A.ph + dt * rate) % 1; const DUB = 0.06 + Math.min(0.45, 0.2 * rate);
       const crossed = a => (prev < a && A.ph >= a) || (prev > A.ph && (A.ph >= a || prev < a));
-      const loud = 0.35 + 0.65 * Math.max(hunger, S.alarm * 1.2);
-      const thump = (dub, g) => { if (!ok() || !A.heart) return; const s = A.ctx.createBufferSource(), gn = A.ctx.createGain(); s.buffer = A.heart[dub ? 1 : 0]; gn.gain.value = Math.min(1, 0.88 + g * 1.2); s.connect(gn); gn.connect(A.ctx.destination); s.start(); };
+      const loud = 0.3 + 0.5 * S.tempo + 0.4 * Math.max(hunger, S.alarm);
+      const thump = (dub, g) => { if (!ok() || !A.heart) return; const s = A.ctx.createBufferSource(), gn = A.ctx.createGain(); s.buffer = A.heart[dub ? 1 : 0]; gn.gain.value = Math.min(1, 0.7 + g * 1.2); s.connect(gn); gn.connect(A.ctx.destination); s.start(); };
       if (crossed(0.06)) thump(false, 0.3 * loud); if (crossed(DUB)) thump(true, 0.2 * loud);
       return Math.exp(-Math.pow((A.ph - 0.06) / 0.05, 2)) + 0.6 * Math.exp(-Math.pow((A.ph - DUB) / 0.05, 2));
     }
-    return { start, verdict, learn, mood, creep: creepS, relief, fall, beat, toggle(){ A.muted = !A.muted; return A.muted; }, get muted(){ return A.muted; } };
+    return { start, verdict, learn, mood, creep: creepS, relief, fall, rage, free, beat, toggle(){ A.muted = !A.muted; return A.muted; } };
   })();
 
   /* ---- pointing and placing ---- */
@@ -1162,45 +1362,126 @@ void main(){
   addEventListener('keydown', e => { voice.start(); const k = e.key.toLowerCase();
     if (e.key === 'Backspace'){ e.preventDefault(); takeBack(); }
     else if (k === 'd'){ S.secret = !S.secret; }
+    else if (k === 'f'){ frame(); }
     else if (k === 's'){ const m = voice.toggle(); document.getElementById('gsnd').textContent = m ? 'sound off' : 'sound on'; } });
+
+  /* ---- the takeover: from its pieces a root drops to the earth and crawls over the park ---- */
+  const GROW_GROUND = 30;
+  function runner(x, z, ang, n, birth, c, depth, aerial, Ly){
+    Ly = Ly || L.ground; const segs = [], h = S.mind.heading;
+    const target = h === 'palace' ? Math.atan2(PALACE[1] - z, PALACE[0] - x) : h === 'away' ? Math.atan2(z - PALACE[1], x - PALACE[0]) : null;
+    const sg = (a, b, br, k) => segs.push(a, b, br, k);
+    const gy = Hs(x, z);
+    let k0 = 0;
+    if (aerial && aerial[1] - gy > 0.6){ k0 = 0.12; let prev = aerial;
+      for (let i = 1; i <= 10; i++){ const q = i / 10, cur = [aerial[0] + (x - aerial[0]) * q + R0.float(-0.08, 0.08), aerial[1] + (gy + 0.05 - aerial[1]) * q, aerial[2] + (z - aerial[2]) * q + R0.float(-0.08, 0.08)]; sg(prev, cur, 0.6, q * k0); prev = cur; } }
+    let px = x, pz = z, py = gy + 0.18, a = ang;
+    for (let i = 1; i <= n; i++){
+      a += R0.float(-0.4, 0.4); if (target != null) a += Math.atan2(Math.sin(target - a), Math.cos(target - a)) * 0.1;
+      const st = R0.float(0.5, 0.9), nx = px + Math.cos(a) * st, nz = pz + Math.sin(a) * st;
+      if (nx < X0 + 3 || nx > X1 - 3 || nz < Z0 + 3 || nz > Z1 - 3) break;
+      const ny = Hs(nx, nz) + 0.18, k = k0 + (1 - k0) * i / n;
+      sg([px, py, pz], [nx, ny, nz], 0.85, k);
+      if (i % 3 === 0){ const side = (i / 3) % 2 ? 1 : -1, la = a + side * R0.float(0.9, 1.4), ls = R0.float(0.14, 0.24) * (1 + 0.6 * S.tempo);
+        const bx = nx + Math.cos(la) * ls * 0.6, bz = nz + Math.sin(la) * ls * 0.6, by = Hs(bx, bz) + 0.22; sg([nx, ny, nz], [bx, by, bz], 0.5, k);
+        const cx = bx + Math.cos(la) * ls * 0.5, cz = bz + Math.sin(la) * ls * 0.5; let prev = null;
+        for (let j = 0; j <= 12; j++){ const th = Math.PI + j / 12 * TAU, r = ls * (0.45 + 0.55 * Math.pow(Math.abs(Math.cos(1.5 * th)), 2)), cur = [cx + Math.cos(la + th) * r, by + 0.02, cz + Math.sin(la + th) * r]; if (prev) sg(prev, cur, 0.7, k); prev = cur; } }
+      if (R0.chance(0.3)) sg([nx, ny, nz], [nx + R0.float(-0.1, 0.1), ny - 0.12, nz + R0.float(-0.1, 0.1)], 0.3, k);
+      if (depth > 0 && i > 4 && R0.chance(0.07)) runner(nx, nz, a + (R0.chance(0.5) ? 1 : -1) * R0.float(0.6, 1.2), Math.floor(n * 0.5), birth + k * Ly.uGrowT.value, c, depth - 1, null, Ly);
+      px = nx; pz = nz; py = ny;
+    }
+    const o0 = Ly.o; let o = o0;
+    for (let q = 0; q < segs.length && o + 2 <= Ly.cap; q += 4){ const r = R0.next(), br = segs[q + 2];
+      for (const pt of [segs[q], segs[q + 1]]){ const j = o * 3;
+        Ly.pos[j] = pt[0]; Ly.pos[j+1] = pt[1]; Ly.pos[j+2] = pt[2];
+        Ly.col[j] = c[0] * br; Ly.col[j+1] = c[1] * br; Ly.col[j+2] = c[2] * br;
+        Ly.inf[j] = r; Ly.inf[j+1] = birth; Ly.inf[j+2] = segs[q + 3]; o++; } }
+    if (o === o0) return [px, pz];
+    Ly.o = o;
+    for (const nm of ['position', 'aCol', 'aInfo']){ const at = Ly.g.getAttribute(nm); at.addUpdateRange?.(o0 * 3, (o - o0) * 3); at.needsUpdate = true; }
+    Ly.g.setDrawRange(0, o);
+    return [px, pz];
+  }
+  function rootAll(t){
+    for (const p of live()){
+      if (p.rooted || t < p.birth + 2.5) continue;
+      if (!(p.ai || (p.human && !p.complain && !p.scar && S.chain.includes(p)))) continue;
+      p.rooted = true;
+      const nr = p.origin ? 2 : 1 + (R0.chance(0.3 + 0.5 * S.tempo) ? 1 : 0), len = p.origin ? 45 : Math.floor(18 + 60 * S.tempo);
+      const c = p.human ? [0.55, 0.7, 1.0] : [0.32, 0.48, 0.95];
+      for (let r = 0; r < nr; r++) runner(p.pos[0] + R0.float(-0.6, 0.6), p.pos[2] + R0.float(-0.6, 0.6), R0.next() * TAU, len, t, c, 1, r === 0 ? p.pos : null);
+    }
+  }
+
+  function frame(){   // the camera goes to the build, keeping the side you look from
+    const ps = live().map(p => p.pos).concat(S.tips.map(T => T.pos)); if (!ps.length) return;
+    const c = [0, 0, 0]; for (const q of ps){ c[0] += q[0]; c[1] += q[1]; c[2] += q[2]; } c.forEach((v, i) => c[i] = v / ps.length);
+    let span = 0; for (const q of ps) span = Math.max(span, Math.hypot(q[0] - c[0], q[2] - c[2]));
+    const dx = camera.position.x - c[0], dz = camera.position.z - c[2], l = Math.hypot(dx, dz) || 1, D = Math.max(16, span * 1.6 + 10);
+    tween = { s: performance.now(), d: 2200, p0: camera.position.clone(), t0: controls.target.clone(),
+      p1: new THREE.Vector3(c[0] + dx / l * D, c[1] + D * 0.45, c[2] + dz / l * D), t1: new THREE.Vector3(c[0], c[1], c[2]) };
+  }
 
   /* ---- every frame ---- */
   let last = clock(), hud = 0;
   function update(){
-    if (!L){ L = { pieces: layer(1400000, 1), wish: layer(8000, 1), hand: layer(8000, 0.35) }; }
+    if (!L){ L = { origin: layer(150000, 2.4, 6), pieces: layer(1600000, 1.8, 2.8), wish: layer(12000, 1, 4.5, true), hand: layer(8000, 0.35, 1, true), bad: layer(300000, 2.2, 1.5), spots: layer(120000, 0.85, 1, true), ground: layer(900000, 1.1, GROW_GROUND) }; }
     const t = clock(), dt = Math.min(0.1, t - last); last = t;
-    if (S.phase === 'falling'){ U.uFall.value = t - S.fallT0; if (t - S.fallT0 > 4.2){ S.phase = 'play'; S.dirty = true; } }
+    if (S.phase === 'falling'){ U.uFall.value = t - S.fallT0; if (t - S.fallT0 > FALL_END){ S.phase = 'play'; S.playT0 = t; S.lastHuman = t; S.dirty = true; frame(); } }
+    // the tempo of the session: slow at first, faster and faster the longer it plays and the bigger it gets
+    // the first minute it only watches and lets the humans play; then it speeds up, slowly at first
+    if (S.phase === 'play'){ const x = clamp((t - S.playT0 - 45) / 420 + live().length / 120, 0, 1); S.tempo = x * x * (3 - 2 * x);
+      S.indep = clamp((S.tempo - 0.6) / 0.25, 0, 1); if (S.indep >= 1 && !S.freed){ S.freed = true; voice.free(); } }
+    L.pieces.uGrowT.value = 4.2 - 2.6 * S.tempo;
+    if (S.phase !== 'ruin') rootAll(t);
     S.calm = Math.max(0, S.calm - dt); S.alarm = Math.max(0, S.alarm - dt / 5);
-    if (live().length) S.itch = clamp(S.itch + dt * S.mind.patience * (S.calm > 0 ? 0 : 1), 0, 1);
-    // a refused piece left standing: after a while it swallows it (it stays, a dim scar)
-    for (const p of live()) if (p.complain && t > p.complainUntil){ p.complain = false; p.scar = true; S.dirty = true; }
+    if (S.rage > 0){ S.rage -= dt; S.alarm = Math.max(S.alarm, 0.8); if (S.rage <= 0){ S.rage = 0; S.dirty = true; } }
+    S.anger = Math.max(0, S.anger - dt * 0.008);
+    if (S.phase === 'play' && S.anger >= 1 && !S.rage && t - S.playT0 > 60) angry();
+    if (S.falling.length && S.falling[0].start < t - 8){ S.falling = S.falling.filter(f => f.start > t - 8); S.fallDirty = true; }
+    if (S.fallDirty){ S.fallDirty = false; fillFall(); }
+    if (live().length) S.itch = clamp(S.itch + dt * S.mind.patience * (1 + 2 * S.tempo) * (S.calm > 0 ? 0 : 1), 0, 1);
+    for (const p of live()) if (p.complain && t > p.complainUntil){ p.complain = false; p.scar = true; S.anger += 0.25; S.dirty = true; }
     for (const p of live()) if (p.whiteUntil && t > p.whiteUntil){ p.whiteUntil = 0; S.dirty = true; }
-    // left waiting, it grows by itself
-    if (live().length){ S.actT -= dt * (0.4 + S.itch); if (S.actT <= 0){ S.actT = R0.float(9, 18); if (S.itch > 0.45 && R0.chance(S.mind.creep)) creep(); } }
+    if (S.phase === 'play' && live().length){
+      // it acts by itself, more often as the tempo rises
+      S.actT -= dt * (0.35 + 2.2 * S.tempo + 0.6 * S.itch);
+      if (S.actT <= 0){ S.actT = R0.float(10, 18); if (t - S.playT0 > 55) act(); }
+      // a wish nobody fulfils: late in the session it does not wait for the humans any more
+      if (S.wish){ S.wishT += dt; if (S.wishT > 28 && !S.wish.vexed){ S.wish.vexed = true; S.anger += 0.3; } if (S.tempo > 0.3 && S.wishT > 34 * (1 - 0.8 * S.tempo) && PER().creep > 0.5) creep(); }
+    }
     if (S.dirty){ S.dirty = false;
       const recent = new Set(S.chain.filter(p => !p.gone).slice(-8));
-      fill(L.pieces, live().map(p => { let c = BLUE, k = 1;
-        if (p.whiteUntil) { c = WHITE; k = 1.5; } else if (p.complain) { c = MAG; k = 1.2; } else if (p.scar) { c = MAG; k = 0.4; }
-        if (p.ai && !p.whiteUntil) c = c.map(v => v * 0.55 + 0.4);
-        if (!p.complain && !p.scar && !recent.has(p)) k *= 0.45;   // beyond its context: half forgotten
-        return { p, c, k, birth: p.birth, grow: true }; }));
+      const paint = p => { let c = BLUE, k = 1;
+        if (p.whiteUntil) { c = WHITE; k = 1.4; } else if (p.complain) { c = RED; k = 1; } else if (p.scar) { c = SCAR; k = 1.4; }
+        if (p.ai && !p.whiteUntil && !p.complain && !p.scar) c = c.map(v => v * 0.55 + 0.4);
+        if (!p.complain && !p.scar && !recent.has(p) && !p.origin) k *= 0.45;   // beyond its context: half forgotten
+        if (S.rage > 0){ c = RED; k = 1.1; }
+        return { p, c, k, birth: p.birth, grow: true, gy: p.origin ? Hs(p.pos[0], p.pos[2]) - 0.3 : null }; };
+      fill(L.pieces, live().filter(p => !p.origin && !p.complain).map(paint)); fill(L.bad, live().filter(p => !p.origin && p.complain).map(paint));
       S.handDirty = true;
-      const w = S.phase === 'play' ? ideal() : { ok: false }; S.wish = w.ok ? w : null; fill(L.wish, S.wish ? [{ p: { pos: S.wish.pos, seed: 99991 + S.id, parity: S.wish.parity }, c: WHITE, k: 1, birth: t, grow: true }] : []);
+      const w = S.phase === 'play' ? ideal() : { ok: false }; S.wish = w.ok ? w : null;
+      fill(L.wish, S.wish ? [{ p: { pos: S.wish.pos, seed: 99991 + S.id, parity: S.wish.parity }, c: S.rage > 0 ? RED : WHITE, k: 1, birth: t, grow: true }, { p: { pos: S.wish.pos }, sh: HALO, c: S.rage > 0 ? RED : WHITE, k: 1.6, birth: 0, grow: false }] : []);
+      fill(L.spots, S.phase === 'play' && S.placed.some(p => p.human && !p.gone) ? sockets().map(Sk => ({ p: { pos: Sk.pos }, sh: RING, c: [0.6, 0.75, 1], k: 1, birth: 0, grow: false })) : []);
     }
-    if (S.handDirty && aimO && S.phase === 'play'){ S.handDirty = false; const h = snap(aimO, aimD); S.hand = h;
-      fill(L.hand, h ? [{ p: { pos: h.pos, seed: 4242, parity: h.parity }, c: [0.8, 0.85, 1], k: 1, birth: 0, grow: false }] : []); }
-    // its heartbeat: always there, faster the hungrier; the wish lights up with every beat
-    const hunger = S.calm > 0 ? 0 : clamp((S.itch - 0.1) / 0.9, 0, 1), b = voice.beat(dt, Math.max(0.3, hunger));
+    if (aimO && S.phase === 'play'){ const h = snap(), key = h ? h.pos.join(',') : '';
+      if (S.handDirty || key !== S.handKey){ S.handDirty = false; S.handKey = key; S.hand = h; el.style.cursor = h ? 'pointer' : '';
+        const back = h && h.dir ? h.dir.map(v => -v * ARM) : null;
+        fill(L.hand, h ? [{ p: { pos: h.pos, seed: S.nextSeed, parity: h.parity, size: 1 + 0.7 * S.tempo }, c: [0.8, 0.85, 1], k: 1.9, birth: 0, grow: false },
+                          { p: { pos: h.pos }, sh: ringSh(ARM * 0.14, back), c: [1, 1, 1], k: 3, birth: 0, grow: false }] : []); } }
+    const hunger = S.calm > 0 ? 0 : clamp((S.itch - 0.1) / 0.9, 0, 1), b = voice.beat(dt, S.phase === 'play' ? hunger : 0);
     const open = [1, 0.6][S.level - 1];
-    L.wish.uK.value = live().length ? (0.12 + open * 0.25 + (0.35 + 0.65 * hunger) * open * b * 0.9 + S.alarm * 0.8 * b) : (0.5 + 0.6 * b);
+    L.wish.uK.value = 0.15 + open * 0.25 + (0.35 + 0.65 * Math.max(hunger, S.tempo)) * open * b * 0.9 + S.alarm * 0.8 * b;
+    if (!S.placed.some(p => p.human)) L.wish.uK.value = Math.max(L.wish.uK.value, 0.9 + 0.7 * b);   // the very first wish is clear
+    L.bad.uK.value = 1.0 + 1.0 * b + 0.35 * Math.random(); L.bad.uJit.value = 0.035 + 0.045 * b;   // poison: dark and bright, trembling
     if (t - hud > 0.25){ hud = t; const n = live().length, sec = document.getElementById('gsec');
       document.getElementById('gcnt').textContent = n ? n + (n === 1 ? ' piece' : ' pieces') : S.phase === 'ruin' ? 'click the ruin to begin' : '';
       sec.classList.toggle('hidden', !S.secret);
-      if (S.secret) sec.textContent = `wants ${S.mind.heading} · grows ${S.mind.grows} · cares about ${S.level}/${ORDER.length} (${ORDER.slice(0, S.level).join(', ')})\nitch ${S.itch.toFixed(2)} · streak ${S.streak} · changed its mind ${S.moods}x · its own pieces ${live().filter(p => p.ai).length}`; }
+      if (S.secret) sec.textContent = `${S.persona}: ${PER().say}\nfeeds on humans: energy ${S.energy.toFixed(2)} · independent ${Math.round(S.indep * 100)}% · starved ${S.starved}x · ground ${L.ground.o} lines\nwants ${S.mind.heading} · grows ${S.mind.grows} · cares about ${S.level}/${ORDER.length} (${ORDER.slice(0, S.level).join(', ')})\nanger ${S.anger.toFixed(2)} · got angry ${S.rages}x · tore down ${S.wrecks}x\ntempo ${S.tempo.toFixed(2)} · itch ${S.itch.toFixed(2)} · streak ${S.streak} · changed its mind ${S.moods}x\nits own pieces ${live().filter(p => p.ai).length} · moved yours ${S.grabs}x`; }
   }
-  return { update, S, collapse, place, takeBack, ideal, snap, home, ARM };
+  return { update, S, frame, collapse, place, takeBack, ideal, snap, home, act, angry, ARM, get L(){ return L; } };
 })();
-window.__game = GAME; window.__T = { scene, renderer, camera, THREE };
+window.__game = GAME;
 
 /* ---------------- loop ---------------- */
 const camEl = document.getElementById('cam'); let lastHud = 0;
@@ -1210,7 +1491,10 @@ function loop(now){
   U.uScanZ.value = state.scan ? Z0 - 200 + ((t * 110) % (Z1 - Z0 + 700)) : -99999;
   if (tween){ let k = Math.min(1, (now - tween.s) / tween.d); const e = k < 0.5 ? 4*k*k*k : 1 - Math.pow(-2*k + 2, 3) / 2;
     camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.t0, tween.t1, e); if (k >= 1) tween = null; }
-  controls.update(); if (window.__ready) GAME.update(); composer.render();
+  controls.update();
+  { const gh = H(camera.position.x, camera.position.z); if (Number.isFinite(gh) && camera.position.y < gh + 1.5) camera.position.y = gh + 1.5;
+    const th = H(controls.target.x, controls.target.z); if (Number.isFinite(th) && controls.target.y < th - 0.5) controls.target.y = th - 0.5; }
+  if (window.__ready) GAME.update(); composer.render();
   if (now - lastHud > 200){ lastHud = now; const p = camera.position; camEl.textContent = `CAM X${fmt(p.x)} Y${fmt(p.y)} Z${fmt(p.z)} · TGT X${fmt(controls.target.x)} Z${fmt(controls.target.z)}`; }
 }
 

@@ -719,7 +719,7 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.3, 8000);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.06; controls.maxDistance = 4000; controls.minDistance = 2; controls.screenSpacePanning = true;
+controls.enableDamping = true; controls.dampingFactor = 0.06; controls.maxDistance = 4000; controls.minDistance = 2; controls.screenSpacePanning = true; controls.maxPolarAngle = Math.PI * 0.48;
 
 const U = { uFall: { value: -1 }, uTime: { value: 0 }, uPx: { value: 1 }, uProj: { value: 1000 }, uScanZ: { value: -9999 }, uGain: { value: 1 }, uStyle: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) } };
 const VS = `
@@ -1575,7 +1575,10 @@ function loop(now){
   U.uScanZ.value = state.scan ? Z0 - 200 + ((t * 110) % (Z1 - Z0 + 700)) : -99999;
   if (tween){ let k = Math.min(1, (now - tween.s) / tween.d); const e = k < 0.5 ? 4*k*k*k : 1 - Math.pow(-2*k + 2, 3) / 2;
     camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.t0, tween.t1, e); if (k >= 1) tween = null; }
-  controls.update(); if (window.__ready) GAME.update(); composer.render();
+  controls.update();
+  { const gh = H(camera.position.x, camera.position.z); if (Number.isFinite(gh) && camera.position.y < gh + 1.5) camera.position.y = gh + 1.5;
+    const th = H(controls.target.x, controls.target.z); if (Number.isFinite(th) && controls.target.y < th - 0.5) controls.target.y = th - 0.5; }
+  if (window.__ready) GAME.update(); composer.render();
   if (now - lastHud > 200){ lastHud = now; const p = camera.position; camEl.textContent = `CAM X${fmt(p.x)} Y${fmt(p.y)} Z${fmt(p.z)} · TGT X${fmt(controls.target.x)} Z${fmt(controls.target.z)}`; }
 }
 

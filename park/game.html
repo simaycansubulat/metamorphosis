@@ -136,16 +136,17 @@ function demAt(x, z){
   const fx = Math.min(DEM_NX - 1.001, Math.max(0, (xs - DEM_X0) / DEM_S)), i = fx | 0, u = fx - i, a = j * DEM_NX + i;
   return ((DEM[a] * (1-u) + DEM[a+1] * u) * (1-t) + (DEM[a+DEM_NX] * (1-u) + DEM[a+DEM_NX+1] * u) * t) / 10;
 }
-const FLOOR = z => 2.0 + 0.0028 * z, EXAG = 1.8;
+const FLOOR = z => 2.0 + 0.0028 * z, EXAG = 2.8;
 function Hbase(x, z){
-  const ad = Math.abs(x - xr(z)), fl = FLOOR(z);
+  const ad = rd(x, z), fl = FLOOR(z);
   let h = Math.max(fl, fl + (demAt(x, z) - fl) * EXAG * ss(HW + 2, 55, ad));
   h += (fbm(x*0.008 + 3, z*0.008) - 0.5) * 3 * ss(15, 90, ad) + (n2(x*0.06, z*0.06) - 0.5) * 0.6;
   h -= 2.6 * (1 - ss(5.5, 11.5, ad));
   return h;
 }
 const WL = z => FLOOR(z) - 1.2;
-let PL = null, TOP = 0, BACK = 0; const LOWD = 2.6;                 // lower path level, terrace level (+6 m)
+let PL = null, TOP = 0, BACK = 0; const LOWD = 2.6, WX = 20, NA = [12.6, 10.4], NB = [14.8, 26.4];
+const wxAt = lz => lz >= NA[1] ? NA[0] + (Math.min(lz, NB[1] + 8) - NA[1]) * (NB[0] - NA[0]) / (NB[1] - NA[1]) : NA[0] + (NA[1] - lz) * (WX - NA[0]) / 10.2;   // sphere wall line (+ climbing wall up to the facade end)                 // lower path level, terrace level (+6 m)
 function toRuin(x, z){ const dx = x - RUIN_X, dz = z - RUIN_Z, c = Math.cos(RUIN_ROT), s = Math.sin(RUIN_ROT); return [dx*c + dz*s, -dx*s + dz*c]; }
 function fromRuin(lx, lz){ const c = Math.cos(RUIN_ROT), s = Math.sin(RUIN_ROT); return [RUIN_X + lx*c - lz*s, RUIN_Z + lx*s + lz*c]; }
 function plazaInit(){ if (PL !== null) return; const a = fromRuin(0, 16); PL = Hbase(a[0], a[1]); TOP = PL + 4.5; BACK = TOP + 1.2; }
@@ -156,16 +157,21 @@ function profileCore(lz){
   if (lz >= -0.8) return TOP;                                                                         // foot of the wall
   return BACK;                                                                                        // lawn behind the ruin
 }
-function profile(lx, lz){
-  if (lx > 26.2 && lz < 8.2) return Math.min(BACK, PL + 3.6 + (8.2 - lz) * 0.45);                 // bank behind the sphere niche
+const HUT = [15.2, 29.2], HUTP = [13.8, 28.4];                     // hut, and the flat gravel yard at the foot of the stairs
+function profile(lx, lz){ const v = profile0(lx, lz), d = Math.hypot(lx - HUTP[0], lz - HUTP[1]); return v + (PL - 2.6 - v) * (1 - ss(4.6, 7.5, d)); }
+function profile0(lx, lz){
+  if (lx > wxAt(lz)){ const e = lz >= 10.4 ? PL + 3.4 - 0.16 * (lz - 10.4) - 0.12 * Math.max(0, lz - 26.4) : PL + 3.4 + (BACK - PL - 3.4) * ss(0, 1, (10.4 - lz) / 9);
+    return Math.max(e, lz < 10.4 ? profileCore(lz) : -1e9) * ss(wxAt(lz), wxAt(lz) + 0.8, lx) + profileCore(lz) * (1 - ss(wxAt(lz), wxAt(lz) + 0.8, lx)); }   // bank retained behind the niche wall
   const bankL = PL + (BACK - PL) * Math.pow(Math.min(1, Math.max(0, (13 - lz) / 22)), 0.9);                  // bank west of the stairs (toe further out)
-  const low = LOWD * ss(17, 22.5, lz) * ss(24, 32, lx);                                            // lower level in front of the niche court
-  return profileCore(lz) + (bankL - profileCore(lz)) * ss(-23, -28, lx) - low;
+  const low = LOWD * ss(18.8, 23.8, lz) * ss(4, 10, lx) * (1 - ss(wxAt(lz) - 0.6, wxAt(lz), lx));                                            // lower level in front of the niche court
+  return profileCore(lz) + (bankL - profileCore(lz)) * ss(-8, -12, lx) - low;
 }
 // climbing path on the west side: flight of steps up from the lower path, gravel ramp curving up the bank, second flight, onto the terrace
 const ROUTES = [
-  { P: [[-25, 12.6, 0], [-25, 10.0, 0.95], [-25.6, 6.0, 2.5], [-26.6, 2.0, 4.1], [-26.6, -1.2, 5.5], [-26, -6.5, 7.2], [-24.5, -10, 8.1], [-18, -11, 8.1]], S: [1, 0, 0, 1, 0, 0, 0] },
-  { P: [[37.5, 16.2, 0], [38.2, 22.6, -2.6], [41, 27.5, -2.85], [46.5, 30.5, -3.0], [58, 33, -3.3]], S: [1, 0, 0, 0] } ];
+  { P: [[-7.6, 11.9, 0], [-11.2, 10.7, 0.75], [-16.8, 7.4, 2.2], [-21.8, 3.4, 3.9], [-26.6, -1.2, 5.5], [-26, -6.5, 7.2], [-24.5, -10, 8.1], [-18, -11, 8.1]], S: [1, 0, 1, 0, 0, 0, 0] },
+  { P: [[10.4, 18.4, 0], [12.1, 25.4, -2.6], [11.6, 30.5, -2.85], [13.5, 36, -3.0], [20, 42, -3.3]], S: [1, 0, 0, 0] } ];
+const YEL = [[-10, 17.5], [-21, 21.5], [-33, 26], [-48, 32.5]];   // second path forking off to the front-left
+function yelD(lx, lz){ let d = 1e9; for (let i = 0; i < YEL.length - 1; i++){ const [ax, az] = YEL[i], [bx, bz] = YEL[i+1], vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((lx - ax)*vx + (lz - az)*vz) / (vx*vx + vz*vz))); d = Math.min(d, Math.hypot(lx - ax - vx*t, lz - az - vz*t)); } return d; }
 function pathInfo(lx, lz){ let best = null;
   for (const R of ROUTES) for (let i = 0; i < R.P.length - 1; i++){ const [ax, az, ah] = R.P[i], [bx, bz, bh] = R.P[i+1], vx = bx - ax, vz = bz - az, L2 = vx*vx + vz*vz;
     const t = Math.max(0, Math.min(1, ((lx - ax)*vx + (lz - az)*vz) / L2)), d = Math.hypot(lx - ax - vx*t, lz - az - vz*t);
@@ -173,11 +179,16 @@ function pathInfo(lx, lz){ let best = null;
   return best && best.d < 3 ? best : null; }
 const stepQ = (t, drop) => { const n = Math.max(3, Math.round(Math.abs(drop) / 0.17)); return Math.min(n, Math.floor(t * n)) / n; };
 function stairAt(lx, lz){ const q = pathInfo(lx, lz); return q && q.step && q.d < 1.35 ? q.h : null; }
-function plazaMask(lx, lz){ return ((lz >= 10.2 && lz <= 18 && lx > -23 && lx < 27) || (lz >= 12.6 && lz <= 18 && lx > -50 && lx <= -23) || (lx > 26.2 && lx < 58 && lz >= 8.2 && lz <= 16.8)) ? 1 : 0; }
+function plazaMask(lx, lz){ return ((lz >= 10.2 && lz <= 18 && lx > -8 && lx < wxAt(lz) - 0.5) || (lz >= 12.6 && lz <= 18 && lx > -50 && lx <= -8) || (lx > 6 && lx < wxAt(lz) - 0.5 && lz > 17 && lz <= 18.6) || yelD(lx, lz) < 1.5 || Math.hypot(lx - HUTP[0], lz - HUTP[1]) < 4.4) ? 1 : 0; }
 function H(x, z){ const h = Hbase(x, z); if (Math.abs(x - RUIN_X) > 80 || Math.abs(z - RUIN_Z) > 80) return h; plazaInit();
   const [lx, lz] = toRuin(x, z); let v = h + (profile(lx, lz) - h) * zoneMask(lx, lz);
   const q = pathInfo(lx, lz); if (q) v += (q.h - v) * (1 - ss(1.3, 2.8, q.d)); return v; }
 const HW = 8.5;
+const BRIDGES = [-235, -428, -165];
+function hwSide(z, sd){ let f = 0.5 + 0.85 * n2(z * 0.0105 + (sd > 0 ? 7.3 : 1.1), sd > 0 ? 2.2 : 5.4) + 0.3 * (n2(z * 0.045 + sd * 3.1, 1.7) - 0.5) + 0.05 * (n2(z * 0.21, sd * 4.4) - 0.5);
+  for (const b of BRIDGES) f = 1 + (f - 1) * ss(10, 30, Math.abs(z - b)); return HW * f; }
+function rd(x, z){ const d = x - xr(z), sd = d < 0 ? -1 : 1; let w = hwSide(z, sd); for (const b of BRIDGES) if (Math.abs(z - b) < 12) return Math.abs(d) * HW / w;
+  w += 2.6 * (n2(x * 0.07, z * 0.07) - 0.5) + 1.1 * (n2(x * 0.23 + 5, z * 0.23) - 0.5); return Math.abs(d) * HW / Math.max(2.5, w); }   // ragged banks: bays, spits
 const L = (() => { const v = [-0.45, 0.8, -0.4], m = Math.hypot(...v); return v.map(a => a / m); })();
 
 /* ---------------- architecture helpers ---------------- */
@@ -283,7 +294,7 @@ const fmt = v => (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(1).padStart(5, '0');
 /* ---------------- builders ---------------- */
 function buildGround(){
   const ground = (x, z, kd = 0) => {
-    const d = Math.abs(x - xr(z)); let y = H(x, z);
+    const d = rd(x, z); let y = H(x, z);
     if (d < HW){ return; }
     if (Math.abs(x - RUIN_X) < 70 && Math.abs(z - RUIN_Z) < 70){ const [lx, lz] = toRuin(x, z); const q = pathInfo(lx, lz); if (q && q.d < 1.35){ if (q.step) return; const g = 0.5 + 0.3 * rand(); put(x, y + 0.03, z, g * 0.62, g * 0.57, g * 0.5, kd); return; }
       if (plazaMask(lx, lz) > 0.5){ const g = 0.5 + 0.3 * rand(); put(x, y + 0.02, z, g * 0.62, g * 0.57, g * 0.5, kd); return; }
@@ -299,21 +310,21 @@ function buildGround(){
   };
   const NG = 2.0e6 * Q; for (let i = 0; i < NG; i++) ground(rr(X0, X1), rr(Z0, Z1));
   for (let i = 0, n = 700000 * Q; i < n; i++){ const a = rand() * 6.2832, q = 70 * Math.pow(rand(), 0.75); ground(RUIN_X + Math.cos(a) * q, RUIN_Z + Math.sin(a) * q, 7); }
-  for (let i = 0, n = 500000 * Q; i < n; i++){ const z = rr(Z0, Z1), o = gauss() * 2 * 22; ground(xr(z) + o + Math.sign(o) * HW, z, 7); }
+  for (let i = 0, n = 500000 * Q; i < n; i++){ const z = rr(Z0, Z1), o = gauss() * 2 * 22; ground(xr(z) + o + Math.sign(o) * hwSide(z, Math.sign(o)), z, 7); }
   for (let i = 0, n = 14000 * Q; i < n; i++){ const a = rand() * 6.2832, q = 45 * Math.pow(rand(), 0.7), x = RUIN_X + Math.cos(a) * q, z = RUIN_Z + Math.sin(a) * q;
-    if (Math.abs(x - xr(z)) < HW + 2) continue; { const [lx, lz] = toRuin(x, z); if (plazaMask(lx, lz) > 0.2 || stairAt(lx, lz) !== null) continue; } const y = H(x, z), h = rr(0.08, 0.3), lx = gauss() * 0.08, lz = gauss() * 0.08, g = 0.24 + 0.26 * rand();
+    if (rd(x, z) < HW + 2) continue; { const [lx, lz] = toRuin(x, z); if (plazaMask(lx, lz) > 0.2 || stairAt(lx, lz) !== null) continue; } const y = H(x, z), h = rr(0.08, 0.3), lx = gauss() * 0.08, lz = gauss() * 0.08, g = 0.24 + 0.26 * rand();
     for (let t = 0; t < 1; t += 0.2) put(x + lx * t * t, y + h * t, z + lz * t * t, g * (0.36 + 0.2 * t), g * (0.46 + 0.22 * t), g * 0.24, 7); }
   const disk = (cx, cz, r, n) => { for (let i = 0; i < n * Q; i++){ const a = rand() * 6.2832, q = r * Math.sqrt(rand()); ground(cx + Math.cos(a)*q, cz + Math.sin(a)*q); } };
 }
 function buildWater(){
-  for (let i = 0, nb = 520000 * Q; i < nb; i++){
-    const z = rr(Z0, Z1), sl = (xr(z+1) - xr(z-1)) / 2, hw = HW * Math.sqrt(1 + sl*sl), x = xr(z) + rr(-1, 1) * hw;
+  for (let i = 0, nb = 650000 * Q; i < nb; i++){
+    const z = rr(Z0, Z1), sl = (xr(z+1) - xr(z-1)) / 2, o0 = rr(-1.25, 1.25), x = xr(z) + o0 * hwSide(z, o0 < 0 ? -1 : 1) * Math.sqrt(1 + sl*sl); if (rd(x, z) > HW) continue;
     const g = (0.13 + 0.08 * n2(x * 0.7, z * 0.7)) * (0.8 + 0.4 * rand());
     put(x, H(x, z) - 0.1, z, g * 1.0, g * 0.95, g * 0.74, 6);
   }
-  const NW = 260000 * Q;
+  const NW = 330000 * Q;
   for (let i = 0; i < NW; i++){
-    const z = rr(Z0, Z1), sl = (xr(z+1) - xr(z-1)) / 2, hw = HW * Math.sqrt(1 + sl*sl), off = rr(-1, 1), x = xr(z) + off * hw;
+    const z = rr(Z0, Z1), sl = (xr(z+1) - xr(z-1)) / 2, o1 = rr(-1.25, 1.25), x = xr(z) + o1 * hwSide(z, o1 < 0 ? -1 : 1) * Math.sqrt(1 + sl*sl), rq = rd(x, z); if (rq > HW) continue; const off = rq / HW;
     const core = 1 - Math.abs(off), deep = rand() < 0.4, y = WL(z) - (deep ? rand() * 1.4 : 0), k = deep ? 0.45 : 1;
     const rn = 0.55 + 0.6 * n2(x * 0.25, z * 0.07);
     put(x, y, z, (0.1 + 0.08 * core * rn) * k, (0.15 + 0.1 * core * rn) * k, (0.14 + 0.08 * core * rn) * k, 1);
@@ -331,7 +342,7 @@ function buildPaths(){
     for (let i = 0; i < P.length - 1; i++){
       const [ax, az] = P[i], [bx, bz] = P[i+1], l = Math.hypot(bx-ax, bz-az) || 1, n = Math.ceil(l * 34 * Q), px = -(bz-az)/l, pz = (bx-ax)/l;
       for (let j = 0; j < n; j++){ const t = rand(), w = 1.4 + 1.0 * n2((along + t*l) * 0.03, k * 7.1), o = gauss() * w;
-        const x = ax + (bx-ax)*t + px*o, z = az + (bz-az)*t + pz*o; if (Math.abs(x - xr(z)) < HW + 1) continue;
+        const x = ax + (bx-ax)*t + px*o, z = az + (bz-az)*t + pz*o; if (rd(x, z) < HW + 1) continue;
         const e = Math.min(1, Math.abs(o) / (w * 1.1)), m = e * e, b = (0.58 + 0.3 * rand()) * (1 - 0.3 * e);
         put(x, H(x, z) + 0.04, z, b * (0.6 - 0.16 * m), b * (0.55 - 0.03 * m), b * (0.45 - 0.17 * m), 5); }
       along += l; } });
@@ -355,7 +366,7 @@ const EXCL = [[-25,-505,92],[RUIN_X,RUIN_Z,30],[RUIN_X,RUIN_Z,30],[0,470,22],[25
 function pathDist(x, z){ let m = 1e9; for (const P of PATHS) for (let i = 0; i < P.length - 1; i++){ const [ax, az] = P[i], [bx, bz] = P[i+1];
   const vx = bx-ax, vz = bz-az, t = Math.max(0, Math.min(1, ((x-ax)*vx + (z-az)*vz) / (vx*vx + vz*vz))); m = Math.min(m, Math.hypot(x - ax - vx*t, z - az - vz*t)); } return m; }
 function treeDensity(x, z){
-  const d = x - xr(z), ad = Math.abs(d); if (ad < HW + 3) return 0;
+  const d = x - xr(z), ad = rd(x, z); if (ad < HW + 3) return 0;
   for (const e of EXCL) if (Math.hypot(x - e[0], z - e[1]) < e[2]) return 0;
   { const [lx, lz] = toRuin(x, z); if (lx > -46 && lx < 62 && lz > -13 && lz < 44) return 0; }
   let v = d < 0 ? 0.12 + 0.8 * ss(30, 70, -d) * (1 - ss(250, 300, -d)) : 0.05 + 0.65 * ss(250, 320, d);
@@ -485,58 +496,73 @@ function buildRuine(){
   for (let k = 0; k < 5; k++) for (let i = 0, n = 1.6 * 0.6 * 1600 * Q; i < n; i++){ const ly = (k + 1) * 0.42, lz = -4.2 + k * 0.62;              // big stone steps against the stub
     if (rand() < 0.6) stoneAt(F, L0 + 30.6 + rand() * 1.6, BACK - 0.3 + ly, lz + rand() * 0.62, 0, 1, 0, 1.05); else stoneAt(F, L0 + 30.6 + rand() * 1.6, BACK - 0.3 + ly - rand() * 0.42, lz, 0, 0, -1, 0.75); }
   // low wall continuing west from the stepped-down end
-  wallSolid(F, L0 - 12, 0, L0, 0, BACK - 0.3, 2.2, 0.9, (sx, ly) => ly < 1.6 + 0.5 * ss(8, 12, sx) - 0.4 * n2(sx * 0.6, 3), D, LIME, J);
+  if (0) wallSolid(F, L0 - 12, 0, L0, 0, BACK - 0.3, 2.2, 0.9, (sx, ly) => ly < 1.6 + 0.5 * ss(8, 12, sx) - 0.4 * n2(sx * 0.6, 3), D, LIME, J);
   // long low wall running on to the north, ending in the pale gate jamb with a half arch
   wallSolid(F, L0 + LW, -0.3, L0 + LW + 22, -3.2, BACK - 0.3, 3.2, 0.9, (s, ly) => ly < 2.7 - 0.7 * n2(s * 0.5, 4) - 0.5 * ss(16, 23, s), D, LIME, J);
   { const g = [L0 + LW + 22.6, -3.3]; for (let i = 0, n = 3.4 * 0.9 * 2400 * Q; i < n; i++){ const ly = rand() * 3.4, w = rand() * 0.9, fs = rand() < 0.5;
       stoneAt(F, g[0] + (fs ? w : (rand() < 0.5 ? 0 : 0.9)), BACK - 0.3 + ly, g[1] + (fs ? 0.45 : rand() * 0.9 - 0.45), fs ? 0 : 1, 0, fs ? 1 : 0, 1.4); }
     for (let i = 0, n = 1800 * Q; i < n; i++){ const a = rand() * 1.4, r = 1.5 + rand() * 0.35; stoneAt(F, g[0] - 1.6 + Math.cos(a) * r, BACK - 0.3 + 1.9 + Math.sin(a) * r, g[1] + 0.1 + rand() * 0.6, 0, 0.4, 1, 1.35); } }
   // granite retaining wall at the foot of the embankment
-  wallSolid(F, -23.4, 10.4, 25.8, 10.4, PL - 0.3, 1.25, 0.6, (s, ly) => ly < 1.18 - 0.08 * n2(s, 1), 200, GRAN, JG);
+  wallSolid(F, -6.2, 10.4, NA[0] - 0.5, 10.4, PL - 0.3, 1.25, 0.6, (s, ly) => ly < 1.18 - 0.08 * n2(s, 1), 200, GRAN, JG);
   // EAST END: ivy-covered wall climbing the bank from the ruin's end down to the niche, retaining the bank against the court
-  wallSolid(F, 26, 0.2, 26, 8.0, PL - 0.4, 6.4, 0.9, (sx, ly) => { const lz = 0.2 + sx, g = profileCore(lz) - (PL - 0.4); return ly < g + (lz < 5.5 ? 1.3 : 0.5) && ly > g - 1.4; }, D, LIME, J);
+  wallSolid(F, WX, 0.2, NA[0], NA[1], PL - 0.4, 6.4, 0.9, (sx, ly) => { const lz = 0.2 + sx * 10.2 / Math.hypot(WX - NA[0], 10.2), g = profileCore(lz) - (PL - 0.4); return ly < g + (lz < 5.5 ? 1.3 : 0.5) && ly > g - 1.4; }, D, LIME, J);
   // niche wall: high and ivy-clad at the bank, top falling away to the east; Gothic arch with the stone ball; slab benches
-  const NX = 26.4, AC = 8.5;
-  const ntop = sx => 4.0 - 2.4 * ss(4, 16, sx) - 0.3 * n2(sx * 1.3, 5);
+  const AC = 3.6, NL = Math.hypot(NB[0] - NA[0], NB[1] - NA[1]), ux = (NB[0] - NA[0]) / NL, uz = (NB[1] - NA[1]) / NL, nx = -uz, nz = ux;   // n points west (court side)
+  const P = (sx, off) => [NA[0] + ux * sx + nx * off, NA[1] + uz * sx + nz * off], wF = 0.5;
+  const ntop = sx => 4.2 - 2.6 * ss(4, 16, sx) - 0.3 * n2(sx * 1.3, 5);
   const arch = (sx, ly) => pointedArch(sx, ly, AC, 1.7, 0, 1.25);
-  wallSolid(F, NX - 0.4, 8.0, NX + 16, 8.0, PL, 4.6, 1.0, (sx, ly) => ly < ntop(sx) && !arch(sx, ly), D, LIME, J);
+  const gW = sx => { const q = P(sx, 0.8), w = F.p(q[0], 0, q[1]); return H(w[0], w[2]) - PL; };
+  wallSolid(F, NA[0], NA[1], NB[0], NB[1], PL - 3.2, 7.6, 1.0, (sx, ly) => { const l = ly - 3.2; return l < ntop(sx) && l > gW(sx) - 0.35 && !arch(sx, l); }, D, LIME, J);
   for (let i = 0, n = 5200 * Q; i < n; i++){ const sx = AC - 1.35 + rand() * 2.7, ly = rand() * 2.75; if (arch(sx, ly) || !pointedArch(sx, ly, AC, 2.6, 0, 1.25)) continue;
-    stoneAt(F, NX + sx, PL + ly, 8.55 + rand() * 0.15, 0, 0.2, 1, 1.4); }                                                        // moulded arch frame
-  for (let i = 0, n = 2400 * Q; i < n; i++){ const sx = AC - 0.85 + rand() * 1.7, ly = rand() * 2.1; if (!arch(sx, ly)) continue; stoneAt(F, NX + sx, PL + ly, 7.45, 0, 0, 1, 0.35); } // dark recess
-  { const bc = F.p(NX + AC, 0, 8.35); cylSolid(bc[0], bc[2], PL, 0.72, 0.5, 0.38, () => true, 900, PALE);
-    for (let i = 0, n = 5200 * Q; i < n; i++){ let dx = gauss(), dy = gauss(), dz = gauss(); const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
-      stoneAt(F, NX + AC + dx * 0.62, PL + 0.38 + 0.62 + dy * 0.62, 8.35 + dz * 0.62, dx, dy, dz, 1.5); } }
-  const slab = (x0, x1, y1, z0, z1) => { for (let i = 0, n = (x1 - x0) * (z1 - z0 + y1) * 1500 * Q; i < n; i++){ const t = rand();
-    if (t < 0.55) stoneAt(F, x0 + rand() * (x1 - x0), PL + y1, z0 + rand() * (z1 - z0), 0, 1, 0, 1.0); else stoneAt(F, x0 + rand() * (x1 - x0), PL + rand() * y1, z1, 0, 0, 1, 0.8); } };
-  slab(NX + 1.0, NX + 5.4, 0.42, 8.9, 10.2); slab(NX + 5.7, NX + 7.0, 0.4, 9.0, 9.9);
+    const q = P(sx, wF + 0.05 + rand() * 0.15); stoneAt(F, q[0], PL + ly, q[1], nx, 0.2, nz, 1.4); }                                    // moulded arch frame
+  for (let i = 0, n = 2400 * Q; i < n; i++){ const sx = AC - 0.85 + rand() * 1.7, ly = rand() * 2.1; if (!arch(sx, ly)) continue; const q = P(sx, -0.55); stoneAt(F, q[0], PL + ly, q[1], nx, 0, nz, 0.35); } // dark recess
+  { const [bx, bz] = P(AC, wF + 0.35); const bc = F.p(bx, 0, bz); cylSolid(bc[0], bc[2], PL, 0.5, 0.36, 0.28, () => true, 700, PALE);
+    for (let i = 0, n = 2600 * Q; i < n; i++){ let dx = gauss(), dy = gauss(), dz = gauss(); const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+      stoneAt(F, bx + dx * 0.4, PL + 0.28 + 0.4 + dy * 0.4, bz + dz * 0.4, dx, dy, dz, 1.5); } }
+  const slab = (s0, s1, y1, o0, o1) => { for (let i = 0, n = (s1 - s0) * (o1 - o0 + y1) * 1500 * Q; i < n; i++){ const t = rand(), sx = s0 + rand() * (s1 - s0);
+    if (t < 0.55){ const q = P(sx, o0 + rand() * (o1 - o0)); stoneAt(F, q[0], PL + y1, q[1], 0, 1, 0, 1.0); } else { const q = P(sx, o1); stoneAt(F, q[0], PL + rand() * y1, q[1], nx, 0, nz, 0.8); } } };
+  slab(AC + 1.1, AC + 4.2, 0.42, wF + 0.1, wF + 1.4); slab(AC - 2.6, AC - 1.3, 0.4, wF + 0.1, wF + 1.2);
   // low rubble kerb along the foot of the bank where it meets the niche court
   
   HERO = false;
   // round hut with a conical roof and a timber railing beside the path going down to the east
-  { const hc = F.p(45, 0, 25.5), R = 1.9, hy = H(hc[0], hc[2]);
-    for (let i = 0, n = 2 * Math.PI * R * 1.9 * 900 * Q; i < n; i++){ const a = rand() * 6.283, y = rand() * 1.9, b = (0.22 + 0.25 * Math.max(0, Math.cos(a - 2.4))) * (0.85 + 0.3 * rand()) * (0.8 + 0.2 * Math.sin(a * 40));
-      put(hc[0] + Math.cos(a) * R, hy + y, hc[2] + Math.sin(a) * R, b * 0.62, b * 0.5, b * 0.38, 3); }
-    for (let i = 0, n = Math.PI * 2.4 * 2.2 * 900 * Q; i < n; i++){ const a = rand() * 6.283, t = Math.sqrt(rand()), r = 2.4 * t, y = 1.9 + 1.6 * (1 - t), b = (0.3 + 0.35 * Math.max(0, Math.cos(a - 2.4)) + 0.15) * (0.85 + 0.3 * rand());
-      put(hc[0] + Math.cos(a) * r, hy + y, hc[2] + Math.sin(a) * r, b * 0.5, b * 0.54, b * 0.58, 3); } }
+  { const hc = F.p(HUT[0], 0, HUT[1]), R = 1.7, hy = PL - 2.6, WH = 2.3;
+    // stone plinth ring
+    for (let i = 0, n = 2 * Math.PI * (R + 0.18) * 0.35 * 2600 * Q; i < n; i++){ const a = rand() * 6.283, y = rand() * 0.35, b = (0.3 + 0.3 * Math.max(0, Math.cos(a - 2.4))) * (0.85 + 0.3 * rand());
+      put(hc[0] + Math.cos(a) * (R + 0.18), hy + y, hc[2] + Math.sin(a) * (R + 0.18), b * 0.78, b * 0.75, b * 0.68, 8); }
+    // wall of large ashlar blocks (rows 0.42 m, staggered joints)
+    for (let i = 0, n = 2 * Math.PI * R * WH * 2600 * Q; i < n; i++){ const a = rand() * 6.283, y = 0.3 + rand() * (WH - 0.3), row = Math.floor((y - 0.3) / 0.42), u = (a * R / 0.75 + (row % 2) * 0.5) % 1, v = ((y - 0.3) / 0.42) % 1;
+      const jt = (u < 0.04 || v < 0.06) ? 0.55 : 1, tone = 0.85 + 0.3 * n2(Math.floor(a * R / 0.75) * 1.7, row * 2.3);
+      const b = (0.26 + 0.34 * Math.max(0, Math.cos(a - 2.4))) * (0.88 + 0.24 * rand()) * jt * tone;
+      put(hc[0] + Math.cos(a) * R, hy + y, hc[2] + Math.sin(a) * R, b * 0.74, b * 0.68, b * 0.6, 8); }
+    // dark doorway on the stair side
+    for (let i = 0, n = 0.8 * 1.8 * 1600 * Q; i < n; i++){ const a = 3.6 + (rand() - 0.5) * 0.45, y = 0.35 + rand() * 1.75; put(hc[0] + Math.cos(a) * (R + 0.02), hy + y, hc[2] + Math.sin(a) * (R + 0.02), 0.05, 0.045, 0.04, 8); }
+    // timber eave band + conical roof with leaf litter
+    for (let i = 0, n = 2 * Math.PI * (R + 0.08) * 0.2 * 2400 * Q; i < n; i++){ const a = rand() * 6.283, b = 0.22 + 0.15 * rand(); put(hc[0] + Math.cos(a) * (R + 0.08), hy + WH + rand() * 0.2, hc[2] + Math.sin(a) * (R + 0.08), b * 0.62, b * 0.48, b * 0.34, 8); }
+    for (let i = 0, n = Math.PI * 2.25 * 2.4 * 1200 * Q; i < n; i++){ const a = rand() * 6.283, t = Math.sqrt(rand()), r = 2.25 * t, y = WH + 0.2 + 1.25 * (1 - t), leaf = rand() < 0.08;
+      const b = (0.24 + 0.3 * Math.max(0, Math.cos(a - 2.4)) + 0.12) * (0.85 + 0.3 * rand());
+      put(hc[0] + Math.cos(a) * r, hy + y + 0.02, hc[2] + Math.sin(a) * r, leaf ? b * 0.9 : b * 0.5, leaf ? b * 0.7 : b * 0.52, leaf ? b * 0.35 : b * 0.54, 8); } }
   const rail = (a, b) => { const Lr = Math.hypot(b[0] - a[0], b[1] - a[1]);
     for (let t = 0; t <= 1.0001; t += 1.6 / Lr){ const lx = a[0] + (b[0] - a[0]) * t, lz = a[1] + (b[1] - a[1]) * t, w = F.p(lx, 0, lz), gy = H(w[0], w[2]);
       for (let j = 0; j < 260 * Q; j++){ const ww = F.p(lx + gauss() * 0.05, 0, lz + gauss() * 0.05), b2 = 0.3 + 0.2 * rand(); put(ww[0], gy + rand() * 1.15, ww[2], b2 * 0.6, b2 * 0.48, b2 * 0.34, 3); } }
     for (const rh of [0.55, 1.1]) for (let j = 0, m = Lr * 220 * Q; j < m; j++){ const t = rand(), lx = a[0] + (b[0] - a[0]) * t, lz = a[1] + (b[1] - a[1]) * t, w = F.p(lx, 0, lz), b2 = 0.32 + 0.2 * rand();
       put(w[0] + gauss() * 0.03, H(w[0], w[2]) + rh + gauss() * 0.03, w[2] + gauss() * 0.03, b2 * 0.6, b2 * 0.48, b2 * 0.34, 3); } };
-  rail([39.3, 15.8], [40, 22.4]); rail([40, 22.4], [42.6, 26.4]);
+  rail([9.0, 18.4], [10.7, 25.2]); rail([10.7, 25.2], [10.3, 27.5]);
   HERO = false;
   // ivy curtains (left part of the niche wall, the bank wall) and shrubs on the embankment
   const ivy = (lx, ly, lz, rx, ry, n) => { for (let i = 0; i < n * Q; i++){ let dx = gauss(), dy = gauss(); const q = Math.pow(rand(), 0.5);
     const w = F.p(lx + dx * rx * q, ly + dy * ry * q, lz + Math.abs(gauss()) * 0.35), b = 0.14 + 0.26 * rand() * (0.6 + 0.4 * Math.max(0, dy)); put(w[0], w[1], w[2], b * 0.55, b * 0.8, b * 0.42, 2); } };
-  ivy(NX + 1.8, PL + 3.1, 8.55, 2.0, 1.1, 7000); ivy(26.4, PL + 4.2, 4.5, 0.4, 1.4, 6000); ivy(26.4, PL + 5.4, 2.0, 0.4, 1.2, 5000);
+  const ivyX = (lx, ly, lz, rz, ry, n) => { for (let i = 0; i < n * Q; i++){ let dz = gauss(), dy = gauss(); const q = Math.pow(rand(), 0.5);
+    const w = F.p(lx - Math.abs(gauss()) * 0.35, ly + dy * ry * q, lz + dz * rz * q), b = 0.14 + 0.26 * rand() * (0.6 + 0.4 * Math.max(0, dy)); put(w[0], w[1], w[2], b * 0.55, b * 0.8, b * 0.42, 2); } };
+  { const a = P(1.0, wF), b = P(12, wF); ivyX(a[0], PL + 3.2, a[1], 1.4, 1.0, 6000); ivyX(b[0], PL + 1.2, b[1], 2.4, 1.6, 6000); } ivyX(wxAt(6.5) - 0.45, PL + 4.2, 6.5, 1.4, 1.4, 6000); ivyX(wxAt(2) - 0.45, PL + 5.4, 2.0, 1.2, 1.2, 5000);
   for (const [sx, ly, rx, ry] of [[22.5, 7.4, 2.4, 1.6], [27.5, 7.0, 2.8, 2.2], [32.5, 6.2, 2.4, 2.4], [36.5, 4.6, 1.8, 2.0], [29.5, 3.6, 1.4, 2.0]]) ivy(L0 + sx, base + ly, 0.72, rx, ry, 8000);
   ivy(L0 + 9, base + 2.6, 0.72, 1.4, 2.4, 5000); ivy(L0 + 13.5, base + 6.8, 0.72, 0.7, 1.2, 3000); ivy(L0 + 2, base + 3, 0.8, 2.0, 2.6, 6000);
-  for (const [lx, lz, r] of [[-15, 5.5, 2.4], [-8, 4.2, 2.0], [-1.5, 6.5, 1.6], [9, 4.8, 2.6], [14.5, 6.8, 1.8], [24, 5.2, 2.5], [-21.2, 8.0, 2.6], [-29.5, 11.0, 2.4], [48, 19.5, 2.6], [53, 22, 2.4], [32, 21.5, 2.0], [50.5, 27.5, 1.8], [-30.5, 4.0, 2.4], [-22, 3.0, 2.2], [-31, -3, 2.6], [-21.5, -5, 2.4]]){
+  for (const [lx, lz, r] of [[-15, 5.5, 2.4], [-8, 4.2, 2.0], [-1.5, 6.5, 1.6], [9, 4.8, 2.6], [14.5, 6.8, 1.8], [24, 5.2, 2.5], [-21.2, 8.0, 2.6], [-29.5, 11.0, 2.4], [19, 15.5, 2.6], [24, 21.5, 2.4], [20.5, 28.5, 2.0], [26, 12, 2.2], [18.5, 22, 1.8], [-12, 12.4, 1.6], [-5, 22, 1.6], [6, 27, 2.0], [-30.5, 4.0, 2.4], [-22, 3.0, 2.2], [-31, -3, 2.6], [-21.5, -5, 2.4]]){
     const w = F.p(lx, 0, lz); bush(w[0], w[2], r); bush(w[0] + rr(-1, 1), w[2] + rr(-1, 1), r * 0.7); }
   COUNTS.ruine = N - c0; { const w = F.p(0, 0, 0); label(w[0], base + 10.6, w[2], ['KÜNSTLICHE RUINE', '1784', 'n=' + COUNTS.ruine.toLocaleString('de-DE')], 8); }
-  { const w = F.p(NX + AC, 0, 8.35); label(w[0], PL + 3.8, w[2], ['NISCHE MIT STEINKUGEL'], 3); }
-  for (let i = 0, n = 420000 * Q; i < n; i++){ const lx = rr(-46, 46), lz = rr(4.6, 18); if (!plazaMask(lx, lz)) continue; const w = F.p(lx, 0, lz), g = 0.5 + 0.3 * rand();
-    put(w[0], PL + 0.02, w[2], g * 0.62, g * 0.57, g * 0.5, 7); }
+  { const q = P(AC, wF), w = F.p(q[0], 0, q[1]); label(w[0], PL + 3.8, w[2], ['NISCHE MIT STEINKUGEL'], 3); }
+  for (let i = 0, n = 900000 * Q; i < n; i++){ const lx = rr(-50, 19), lz = rr(4.6, 34); if (!plazaMask(lx, lz)) continue; const w = F.p(lx, 0, lz), g = 0.5 + 0.3 * rand();
+    put(w[0], H(w[0], w[2]) + 0.02, w[2], g * 0.62, g * 0.57, g * 0.5, 7); }
   RUIN_Y = PL;
   buildStairs(F); buildStatue(F);
 }
@@ -595,7 +621,7 @@ function buildSkirt(){
   for (let i = 0; i < n; i++){
     let u = rand() * per, x, z;
     if (u < W){ x = X0 + u; z = Z0; } else if ((u -= W) < D){ x = X1; z = Z0 + u; } else if ((u -= D) < W){ x = X1 - u; z = Z1; } else { u -= W; x = X0; z = Z1 - u; }
-    if (Math.abs(x - xr(z)) < HW) continue;
+    if (rd(x, z) < HW) continue;
     const top = H(x, z), y = B + (top - B) * Math.pow(rand(), 0.7);
     if (top - y < 0.5){ const b = 0.3 + 0.2 * rand(); put(x, y, z, b * 0.42, b * 0.5, b * 0.26, 0); continue; }
     const band = 0.55 + 0.45 * n2(y * 0.8 + n2(x * 0.02, z * 0.02) * 3, (x + z) * 0.01), b = (0.1 + 0.18 * band) * (0.85 + 0.3 * rand()) * (0.45 + 0.55 * ss(B, top, y));
@@ -695,9 +721,9 @@ const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.3, 80
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.06; controls.maxDistance = 4000; controls.minDistance = 2; controls.screenSpacePanning = true; controls.maxPolarAngle = Math.PI * 0.48;
 
-const U = { uFall: { value: -1 }, uTime: { value: 0 }, uPx: { value: 1 }, uProj: { value: 1000 }, uScanZ: { value: -9999 }, uGain: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) } };
+const U = { uFall: { value: -1 }, uTime: { value: 0 }, uPx: { value: 1 }, uProj: { value: 1000 }, uScanZ: { value: -9999 }, uGain: { value: 1 }, uStyle: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) } };
 const VS = `
-uniform float uTime, uPx, uProj, uScanZ, uGain;
+uniform float uTime, uPx, uProj, uScanZ, uGain, uStyle;
 attribute vec3 aCol; attribute float aKind; attribute float aRnd;
 varying vec3 vCol; varying float vA;
 float h1(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -722,21 +748,21 @@ void main(){
   if (k > 6.5 && k < 7.5) { vA0 = 1.0 - smoothstep(70.0, 160.0, length((modelViewMatrix * vec4(p, 1.0)).xyz)); }
   else if (k > 1.5 && k < 2.5) { p.x += 0.06 * sin(uTime * 1.1 + p.y * 0.35 + p.z * 0.05); }
   else if (k > 3.5 && k < 4.5) { p += vec3(sin(uTime * 0.13 + aRnd * 40.0), 0.6 * sin(uTime * 0.09 + aRnd * 17.0), cos(uTime * 0.11 + aRnd * 23.0)) * 4.0; }
-  c += step(0.993, fract(aRnd * 91.7 + floor(uTime * 10.0) * 0.6180339)) * 0.45;
   float sd = p.z - uScanZ; c += vec3(0.25, 0.6, 1.0) * exp(-sd * sd / 40.0) * 0.8;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float dist = max(0.1, -mv.z);
   gl_Position = projectionMatrix * mv;
+  float rowY = fract(p.y * 2.2 + 0.35 * sin(p.x * 0.05) + 0.35 * sin(p.z * 0.043)), scan = (k > 0.5 && k < 1.5) || k > 7.5 ? 1.0 : 0.62 + 0.38 * smoothstep(0.18, 0.0, abs(rowY - 0.5) - 0.22);
   float sw = k < 0.5 ? 0.5 : k < 1.5 ? 0.22 : k < 2.5 ? 0.26 : k < 3.5 ? 0.075 : k < 4.5 ? 0.25 : k < 5.5 ? 0.26 : k < 6.5 ? 0.2 : k < 7.5 ? 0.3 : 0.075;
   float fl = k < 0.5 ? 0.14 : k < 1.5 ? 0.22 : k < 2.5 ? 0.12 : k < 3.5 ? 0.06 : k < 4.5 ? 0.2 : 0.14;
-  float s = sw * uProj / dist, minS = 0.9 * uPx, a = 1.0;
+  float s = sw * 0.62 * uProj / dist, minS = 0.9 * uPx, a = 1.0;
   if (s < minS) { a = max((s / minS) * (s / minS), fl); s = minS; }
   if (k > 7.5) { a = 1.0; s = max(s, 1.7 * uPx); }
   gl_PointSize = min(s, 7.0 * uPx);
-  vCol = c * exp(-dist * 0.00042); vA = a * uGain * vA0 * (k > 0.5 && k < 1.5 ? 0.6 : 1.0);
+  vCol = c * exp(-dist * 0.00042); vA = a * uGain * vA0 * (k > 0.5 && k < 1.5 ? 0.6 : 1.0) * scan;
 }`;
 const FS = `varying vec3 vCol; varying float vA; void main(){ gl_FragColor = vec4(vCol, vA); }`;
-const FSO = `varying vec3 vCol; varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; if (dot(q, q) > 0.25) discard; if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + vA * 17.0) * 43758.5453) > vA) discard; gl_FragColor = vec4(vCol, 1.0); }`;
+const FSO = `varying vec3 vCol; varying float vA; void main(){ if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + vA * 17.0) * 43758.5453) > vA) discard; gl_FragColor = vec4(vCol, 1.0); }`;
 const mkMat = ghost => new THREE.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: ghost ? FS : FSO, defines: ghost ? { GHOST: '' } : {}, transparent: ghost, depthTest: !ghost, depthWrite: !ghost, blending: ghost ? THREE.AdditiveBlending : THREE.NormalBlending });
 
 const LVS = `uniform float uPx; uniform vec2 uRes; attribute vec2 aOff; attribute float aBr; varying float vB;
@@ -802,6 +828,7 @@ function makeScene(){
   g.setAttribute('aKind', new THREE.BufferAttribute(KIND.subarray(0, N), 1, false));
   g.setAttribute('aRnd', new THREE.BufferAttribute(RND.subarray(0, N), 1, true));
   points = new THREE.Points(g, mkMat(false)); points.frustumCulled = false; scene.add(points);
+  ghost = { visible: false };
 
   const lp = [], lo = [], lb = [];
   for (const Lb of LABELS){ const px = textPixels(Lb.lines, Lb.vertical); for (let i = 0; i < px.length; i += 3){ lp.push(...Lb.p); lo.push(px[i] + 6, px[i+1] + 4); lb.push(px[i+2]); } }
@@ -840,13 +867,13 @@ function goView(name, instant){ const v = VIEWS[name]; if (instant){ camera.posi
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => goView(b.dataset.view));
 
 /* ---------------- toggles ---------------- */
-const state = { glitch: false, labels: true, box: true, scan: false, rot: false };
+const state = { glitch: false, ghost: false, labels: true, box: true, scan: false, rot: false };
 function applyState(){
-  glitch.uniforms.uAmt.value = state.glitch ? 1 : 0; labelPts.visible = leaderLines.visible = state.labels; frameLines.visible = state.box; controls.autoRotate = state.rot; controls.autoRotateSpeed = 0.35;
+  glitch.uniforms.uAmt.value = state.glitch ? 1 : 0; ghost.visible = state.ghost; labelPts.visible = leaderLines.visible = state.labels; frameLines.visible = state.box; controls.autoRotate = state.rot; controls.autoRotateSpeed = 0.35;
   for (const [id, k] of [['tGlitch','glitch'],['tLabels','labels'],['tBox','box'],['tScan','scan'],['tRot','rot']]) document.getElementById(id).classList.toggle('on', state[k]);
 }
 const tog = k => { state[k] = !state[k]; applyState(); };
-document.getElementById('tGlitch').onclick = () => tog('glitch');
+document.getElementById('tGlitch').onclick = () => tog('glitch'); 
 document.getElementById('tLabels').onclick = () => tog('labels'); document.getElementById('tBox').onclick = () => tog('box');
 document.getElementById('tScan').onclick = () => tog('scan'); document.getElementById('tRot').onclick = () => tog('rot');
 addEventListener('keydown', e => { const k = e.key.toLowerCase();
@@ -876,7 +903,6 @@ function exportPLY(){
 document.getElementById('ex4k').onclick = () => exportPNG(3840, 2160);
 document.getElementById('ex4kv').onclick = () => exportPNG(2160, 3840);
 document.getElementById('exPly').onclick = exportPLY;
-
 /* =====================================================================================
  * METAMORPHOSIS on the park. The ruin falls to dust; out of the dust the daemon grows:
  * 4-arm magnetic pieces drawn as abstract ivy of LINES. Each piece joins a free arm of
@@ -1538,6 +1564,7 @@ void main(){ float grow = clamp((uTime - aInfo.y) / uGrowT, 0.0, 1.0);
   return { update, S, frame, collapse, place, takeBack, ideal, snap, home, act, angry, ARM, get L(){ return L; } };
 })();
 window.__game = GAME;
+
 
 /* ---------------- loop ---------------- */
 const camEl = document.getElementById('cam'); let lastHud = 0;

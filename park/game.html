@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Metamorphosis Park Game</title>
+<title>Park an der Ilm</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Consolas,"SF Mono",Menlo,monospace;color:#cfd8e6}
   canvas{display:block}
@@ -30,9 +30,9 @@
 </script>
 </head>
 <body>
-<div id="load">KÜNSTLICHE RUINE</div>
-<div id="hud">
-  <div id="tl" class="hidden"><b>PARK AN DER ILM</b><br>WEIMAR<br><span id="cnt"></span><br><span class="dim">schematic reconstruction · not survey data</span></div>
+<div id="load"></div>
+<div id="hud" class="hidden">
+  <div id="tl"><b>PARK AN DER ILM</b><br>WEIMAR<br><span id="cnt"></span><br><span class="dim">schematic reconstruction · not survey data</span></div>
   <div id="tr">
     <button data-view="overview">OVERVIEW</button>
     <button data-view="valley">VALLEY</button>
@@ -42,18 +42,18 @@
     <button data-view="garten">GOETHES GARTENHAUS</button>
     <button data-view="tempel">TEMPELHERRENHAUS</button>
     <button data-view="plan">PLAN</button>
-    <div class="sep hidden"></div>
+    <div class="sep"></div>
     <button id="tGlitch" class="hidden">GLITCH [G]</button>
-    <button id="tLabels" class="on hidden">LABELS [L]</button>
-    <button id="tBox" class="on hidden">FRAME [B]</button>
+    <button id="tLabels" class="on">LABELS [L]</button>
+    <button id="tBox" class="on">FRAME [B]</button>
     <button id="tScan" class="hidden">SCAN [S]</button>
-    <button id="tRot" class="hidden">ROTATE [R]</button>
-    <div class="sep hidden"></div>
-    <button id="ex4k" class="hidden">PNG 3840×2160</button>
-    <button id="ex4kv" class="hidden">PNG 2160×3840</button>
-    <button id="exPly" class="hidden">EXPORT .PLY</button>
+    <button id="tRot">ROTATE [R]</button>
+    <div class="sep"></div>
+    <button id="ex4k">PNG 3840×2160</button>
+    <button id="ex4kv">PNG 2160×3840</button>
+    <button id="exPly">EXPORT .PLY</button>
   </div>
-  <div id="bl" class="hidden"><span id="cam" class="hidden"></span>drag orbit · right-drag pan · wheel zoom · H hide UI</div>
+  <div id="bl"><span id="cam" class="hidden"></span>drag orbit · right-drag pan · wheel zoom · H hide UI · [ ] exposure · ?q=0.5 lighter / ?q=1.6 denser</div>
   <div id="game" class="hidden"><span id="gcnt"></span><br>click a ring: give a piece · backspace: undo · F: find it · D: secret · S: <span id="gsnd">sound on</span></div>
   <div id="gsec" class="hidden"></div>
 </div>
@@ -288,7 +288,7 @@ function house(cx, cz, rot, w, d, h, rh, dens, tint, win, opt = {}){
 
 /* ---------------- labels registry ---------------- */
 const LABELS = [], LEADERS = [], COUNTS = {};
-function label(x, y, z, lines, lead = 8){ lines = lines.filter(l => !String(l).startsWith('n=')); LABELS.push({ p: [x, y + lead, z], lines }); LEADERS.push([x, y, z, x, y + lead, z]); }
+function label(x, y, z, lines, lead = 8){ LABELS.push({ p: [x, y + lead, z], lines }); LEADERS.push([x, y, z, x, y + lead, z]); }
 const fmt = v => (v >= 0 ? '+' : '-') + Math.abs(v).toFixed(1).padStart(5, '0');
 
 /* ---------------- builders ---------------- */
@@ -719,7 +719,7 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.3, 8000);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.06; controls.maxDistance = 4000; controls.minDistance = 2; controls.screenSpacePanning = true; controls.maxPolarAngle = Math.PI * 0.48;
+controls.enableDamping = true; controls.dampingFactor = 0.06; controls.maxDistance = 4000; controls.minDistance = 2; controls.screenSpacePanning = true;
 
 const U = { uFall: { value: -1 }, uTime: { value: 0 }, uPx: { value: 1 }, uProj: { value: 1000 }, uScanZ: { value: -9999 }, uGain: { value: 1 }, uStyle: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) } };
 const VS = `
@@ -867,7 +867,7 @@ function goView(name, instant){ const v = VIEWS[name]; if (instant){ camera.posi
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => goView(b.dataset.view));
 
 /* ---------------- toggles ---------------- */
-const state = { glitch: false, ghost: false, labels: true, box: true, scan: false, rot: false };
+const state = { glitch: false, ghost: false, labels: false, box: true, scan: false, rot: false };
 function applyState(){
   glitch.uniforms.uAmt.value = state.glitch ? 1 : 0; ghost.visible = state.ghost; labelPts.visible = leaderLines.visible = state.labels; frameLines.visible = state.box; controls.autoRotate = state.rot; controls.autoRotateSpeed = 0.35;
   for (const [id, k] of [['tGlitch','glitch'],['tLabels','labels'],['tBox','box'],['tScan','scan'],['tRot','rot']]) document.getElementById(id).classList.toggle('on', state[k]);
@@ -903,6 +903,7 @@ function exportPLY(){
 document.getElementById('ex4k').onclick = () => exportPNG(3840, 2160);
 document.getElementById('ex4kv').onclick = () => exportPNG(2160, 3840);
 document.getElementById('exPly').onclick = exportPLY;
+
 /* =====================================================================================
  * METAMORPHOSIS on the park. The ruin falls to dust; out of the dust the daemon grows:
  * 4-arm magnetic pieces drawn as abstract ivy of LINES. Each piece joins a free arm of
@@ -1574,10 +1575,7 @@ function loop(now){
   U.uScanZ.value = state.scan ? Z0 - 200 + ((t * 110) % (Z1 - Z0 + 700)) : -99999;
   if (tween){ let k = Math.min(1, (now - tween.s) / tween.d); const e = k < 0.5 ? 4*k*k*k : 1 - Math.pow(-2*k + 2, 3) / 2;
     camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.t0, tween.t1, e); if (k >= 1) tween = null; }
-  controls.update();
-  { const gh = H(camera.position.x, camera.position.z); if (Number.isFinite(gh) && camera.position.y < gh + 1.5) camera.position.y = gh + 1.5;
-    const th = H(controls.target.x, controls.target.z); if (Number.isFinite(th) && controls.target.y < th - 0.5) controls.target.y = th - 0.5; }
-  if (window.__ready) GAME.update(); composer.render();
+  controls.update(); if (window.__ready) GAME.update(); composer.render();
   if (now - lastHud > 200){ lastHud = now; const p = camera.position; camEl.textContent = `CAM X${fmt(p.x)} Y${fmt(p.y)} Z${fmt(p.z)} · TGT X${fmt(controls.target.x)} Z${fmt(controls.target.z)}`; }
 }
 

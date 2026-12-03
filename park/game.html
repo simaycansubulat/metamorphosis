@@ -1282,8 +1282,8 @@ void main(){
 }` }));
     fall.frustumCulled = false; scene.add(fall);
     S.tips = [];
-    for (let r = 0, tries = 0; r < 7 && tries < 400; tries++){ const i = idx[Math.floor(R0.next() * m)], x = POS[i*3], z = POS[i*3+2]; if (Math.hypot(x - wc[0], z - wc[1]) > 14) continue; r++; const a0 = Math.atan2(z - wc[1], x - wc[0]) + R0.float(-0.5, 0.5);
-      const tp = runner(x, z, a0, R0.int(28, 44), t0 + 1.4 + r * 0.35, [0.4, 0.56, 1.0], 1, null, L.origin);
+    const rot0 = R0.int(0, 7); for (let r = 0, tries = 0; r < 8 && tries < 400; tries++){ const x = wc[0] + R0.float(-0.6, 0.6), z = wc[1] + R0.float(-0.6, 0.6); r++; const a0 = (rot0 + r) * Math.PI / 4;
+      const tp = runner(x, z, a0, R0.int(34, 52), t0 + 1.4 + r * 0.12, [0.4, 0.56, 1.0], 1, null, L.origin);
       if (tp && !S.tips.some(q => Math.hypot(q.pos[0] - tp[0], q.pos[2] - tp[1]) < ARM * 2.4)) S.tips.push({ pos: [tp[0], Hs(tp[0], tp[1]) + ARM / 3, tp[1]] }); }
     U.uFall.value = 0; S.phase = 'falling'; S.fallT0 = t0; S.dirty = true; voice.fall();
   }
@@ -1365,50 +1365,87 @@ void main(){
     else if (k === 'f'){ frame(); }
     else if (k === 's'){ const m = voice.toggle(); document.getElementById('gsnd').textContent = m ? 'sound off' : 'sound on'; } });
 
+  // thick strokes of the ground network: round dots that grow in with the lines
+  function dotLayer(cap, uGrowT){
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(cap * 3), col = new Float32Array(cap * 3), inf = new Float32Array(cap * 4);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aCol', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aInfo', new THREE.BufferAttribute(inf, 4).setUsage(THREE.DynamicDrawUsage));
+    g.setDrawRange(0, 0);
+    const m = new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime, uGrowT, uProj: U.uProj, uPx: U.uPx }, transparent: true, depthTest: true, depthWrite: false,
+      vertexShader: `uniform float uTime, uGrowT, uProj, uPx; attribute vec3 aCol; attribute vec4 aInfo; varying vec3 vC;
+void main(){ float grow = clamp((uTime - aInfo.y) / uGrowT, 0.0, 1.0);
+  if (grow <= 0.0 || aInfo.z > grow) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(0.1, -mv.z); gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(aInfo.w * uProj / d, 1.2 * uPx, 18.0 * uPx);
+  vC = aCol * (0.9 + 0.1 * sin(uTime * 2.3 + aInfo.x * 40.0)) * clamp(70.0 / d, 0.45, 1.0); }`,
+      fragmentShader: `varying vec3 vC; void main(){ vec2 q = gl_PointCoord - 0.5; if (dot(q, q) > 0.25) discard; gl_FragColor = vec4(vC, 1.0); }` });
+    const pt = new THREE.Points(g, m); pt.frustumCulled = false; pt.renderOrder = 4; scene.add(pt);
+    return { g, pos, col, inf, cap, o: 0 };
+  }
   /* ---- the takeover: from its pieces a root drops to the earth and crawls over the park ---- */
   const GROW_GROUND = 30;
   function runner(x, z, ang, n, birth, c, depth, aerial, Ly){
-    // an octilinear network (0/45/90 degrees) like a transit map: thick bright trunks at the root,
-    // splitting again and again into thinner, fainter branches and a fine fringe of hairs
-    Ly = Ly || L.ground; const segs = [], h = S.mind.heading, MAXS = Ly === L.origin ? 9000 : 2600;
+    // an octilinear network (0/45/90 degrees) like a transit map: heavy beaded trunks at the root,
+    // splitting again and again into thinner, fainter branches and a fuzzy fringe of tiny twigs
+    Ly = Ly || L.ground; const segs = [], dots = [], h = S.mind.heading, big = Ly === L.origin, MAXS = big ? 14000 : 3000;
     const target = h === 'palace' ? Math.atan2(PALACE[1] - z, PALACE[0] - x) : h === 'away' ? Math.atan2(z - PALACE[1], x - PALACE[0]) : null;
     const sg = (a, b, br, k) => { if (segs.length < MAXS * 4) segs.push(a, b, br, k); };
     const Q8 = Math.PI / 4, snap = a => Math.round(a / Q8) * Q8;
-    const gy = Hs(x, z), STEP = 0.55, SMAX = n * STEP * 1.9;
+    const gy = Hs(x, z), STEP = 0.55, SMAX = n * STEP * 1.9, Y = 0.18;
+    const inside = (x, z) => x > X0 + 3 && x < X1 - 3 && z > Z0 + 3 && z < Z1 - 3;
     let k0 = 0;
     if (aerial && aerial[1] - gy > 0.6){ k0 = 0.12; let prev = aerial;
       for (let i = 1; i <= 10; i++){ const q = i / 10, cur = [aerial[0] + (x - aerial[0]) * q + R0.float(-0.08, 0.08), aerial[1] + (gy + 0.05 - aerial[1]) * q, aerial[2] + (z - aerial[2]) * q + R0.float(-0.08, 0.08)]; sg(prev, cur, 0.6, q * k0); prev = cur; } }
     const kOf = s => k0 + (1 - k0) * Math.min(1, s / SMAX);
-    let tip = [x, z];
-    // lvl 3 trunk (3 strands) > 2 (2 strands) > 1 (1 strand) > 0 hairs
+    // a thick stroke = a row of overlapping round dots along the segment
+    const bead = (ax, az, bx, bz, w, br, s) => { if (dots.length > MAXS * 12) return; const l = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(l / (w * 0.4)));
+      for (let j = 1; j <= m; j++){ const q = j / m, px = ax + (bx - ax) * q, pz = az + (bz - az) * q; dots.push(px, Hs(px, pz) + Y + 0.02, pz, br, kOf(s + l * q), w); } };
+    let tip = null;
+    // the fuzzy fringe: tiny zigzag twigs that fork a few times
+    function hair(px, pz, a, gen, s, br){
+      const m = R0.int(1, 3), st = STEP * R0.float(0.3, 0.55);
+      for (let i = 0; i < m; i++){ if (R0.chance(0.5)) a = snap(a + (R0.chance(0.5) ? Q8 : -Q8));
+        const nx = px + Math.cos(a) * st, nz = pz + Math.sin(a) * st; if (!inside(nx, nz)) return;
+        s += st; sg([px, Hs(px, pz) + Y, pz], [nx, Hs(nx, nz) + Y, nz], br, kOf(s)); px = nx; pz = nz;
+        if (gen > 0 && R0.chance(0.55)) hair(px, pz, a + (R0.chance(0.5) ? 1 : -1) * (R0.chance(0.5) ? Q8 : 2 * Q8), gen - 1, s, br * 0.8); }
+    }
+    // lvl 3 trunk > 2 branch > 1 twig; widths in metres
     function grow(px, pz, a, steps, lvl, s0, br0){
       a = snap(a); let s = s0, run = R0.int(2, 6);
-      const W = lvl >= 3 ? [-0.12, -0.04, 0.04, 0.12] : lvl === 2 ? [-0.04, 0.04] : [0];
       for (let i = 1; i <= steps && segs.length < MAXS * 4; i++){
         if (--run <= 0){ run = R0.int(2, lvl >= 2 ? 7 : 4);
           let turn = R0.chance(0.5) ? Q8 : -Q8;
           if (target != null && lvl >= 2 && R0.chance(0.55)){ const d = Math.atan2(Math.sin(target - a), Math.cos(target - a)); turn = d >= 0 ? Q8 : -Q8; }
           if (R0.chance(0.75)) a = snap(a + turn); }
         const nx = px + Math.cos(a) * STEP, nz = pz + Math.sin(a) * STEP;
-        if (nx < X0 + 3 || nx > X1 - 3 || nz < Z0 + 3 || nz > Z1 - 3) break;
-        const fade = 1 - 0.55 * (i / steps), br = br0 * fade, k1 = kOf(s), k2 = kOf(s + STEP);
-        const ox = -Math.sin(a), oz = Math.cos(a), y1 = Hs(px, pz) + 0.18, y2 = Hs(nx, nz) + 0.18;
-        for (const w of W) sg([px + ox * w, y1, pz + oz * w], [nx + ox * w, y2, nz + oz * w], br, k2);
+        if (!inside(nx, nz)) break;
+        const u = i / steps, br = br0 * (1 - 0.5 * u);
+        sg([px, Hs(px, pz) + Y, pz], [nx, Hs(nx, nz) + Y, nz], br, kOf(s + STEP));
+        const w = lvl >= 3 ? 0.36 * (1 - 0.45 * u) * (big ? 1 : 0.7) : lvl === 2 ? 0.13 * (1 - 0.3 * u) : 0;
+        if (w > 0) bead(px, pz, nx, nz, w, br, s);
         s += STEP;
-        // side branches leave at 45 or 90 degrees, one level thinner
-        if (lvl > 0 && i > 1 && R0.chance(lvl >= 3 ? 0.22 : lvl === 2 ? 0.2 : 0.3)){
+        if (R0.chance(lvl >= 2 ? 0.22 : lvl === 1 ? 0.4 : 0)){
           const ba = a + (R0.chance(0.5) ? 1 : -1) * (R0.chance(0.6) ? Q8 : 2 * Q8);
-          const bn = lvl === 1 ? R0.int(1, 3) : Math.max(3, Math.floor((steps - i) * R0.float(0.5, 0.9)) + R0.int(2, 6));
-          grow(nx, nz, ba, bn, lvl - 1, s, lvl === 1 ? br0 * 0.45 : br0 * 0.62); }
-        // the trunk sometimes splits in two
+          const bn = Math.max(3, Math.floor((steps - i) * R0.float(0.5, 0.9)) + R0.int(2, 6));
+          grow(nx, nz, ba, lvl === 1 ? R0.int(2, 5) : bn, lvl - 1, s, br0 * 0.6); }
+        if (lvl <= 1 && R0.chance(0.6)) hair(nx, nz, a + (R0.chance(0.5) ? Q8 : -Q8) * R0.int(1, 2), 2, s, br0 * 0.5);
         if (lvl >= 2 && i > 3 && R0.chance(0.05)) grow(nx, nz, a + (R0.chance(0.5) ? Q8 : -Q8), steps - i, lvl, s, br0 * 0.85);
         px = nx; pz = nz;
-        if (lvl === 3 && i === steps) tip = [px, pz];
       }
-      if (lvl === 3 && tip[0] === x && tip[1] === z) tip = [px, pz];
+      if (lvl === 3 && !tip) tip = [px, pz];
+      if (lvl === 0) hair(px, pz, a, 2, s, br0 * 0.6);
     }
-    const lv = Math.min(3, 2 + depth);
-    grow(x, z, ang, n, lv, 0, 1.0);
+    grow(x, z, ang, n, Math.min(3, 2 + depth), 0, 1.0);
+    tip = tip || [x, z];
+    const D = Ly.dots;
+    if (D){ const d0 = D.o; let d = d0;
+      for (let q = 0; q < dots.length && d < D.cap; q += 6, d++){ const br = dots[q + 3], j = d * 3, j4 = d * 4;
+        D.pos[j] = dots[q]; D.pos[j+1] = dots[q+1]; D.pos[j+2] = dots[q+2];
+        D.col[j] = c[0] * br; D.col[j+1] = c[1] * br; D.col[j+2] = c[2] * br;
+        D.inf[j4] = R0.next(); D.inf[j4+1] = birth; D.inf[j4+2] = dots[q+4]; D.inf[j4+3] = dots[q+5]; }
+      if (d > d0){ D.o = d; for (const nm of ['position', 'aCol', 'aInfo']){ const at = D.g.getAttribute(nm); at.addUpdateRange?.(d0 * at.itemSize, (d - d0) * at.itemSize); at.needsUpdate = true; } D.g.setDrawRange(0, d); } }
     const o0 = Ly.o; let o = o0;
     for (let q = 0; q < segs.length && o + 2 <= Ly.cap; q += 4){ const r = R0.next(), br = segs[q + 2];
       for (const pt of [segs[q], segs[q + 1]]){ const j = o * 3;
@@ -1444,7 +1481,7 @@ void main(){
   /* ---- every frame ---- */
   let last = clock(), hud = 0;
   function update(){
-    if (!L){ L = { origin: layer(150000, 2.4, 6), pieces: layer(1600000, 1.8, 2.8), wish: layer(12000, 1, 4.5, true), hand: layer(8000, 0.35, 1, true), bad: layer(300000, 2.2, 1.5), spots: layer(120000, 0.85, 1, true), ground: layer(900000, 1.1, GROW_GROUND) }; }
+    if (!L){ L = { origin: layer(250000, 2.4, 6), pieces: layer(1600000, 1.8, 2.8), wish: layer(12000, 1, 4.5, true), hand: layer(8000, 0.35, 1, true), bad: layer(300000, 2.2, 1.5), spots: layer(120000, 0.85, 1, true), ground: layer(900000, 1.1, GROW_GROUND) }; L.origin.dots = dotLayer(300000, L.origin.uGrowT); L.ground.dots = dotLayer(500000, L.ground.uGrowT); }
     const t = clock(), dt = Math.min(0.1, t - last); last = t;
     if (S.phase === 'falling'){ U.uFall.value = t - S.fallT0; if (t - S.fallT0 > FALL_END){ S.phase = 'play'; S.playT0 = t; S.lastHuman = t; S.dirty = true; frame(); } }
     // the tempo of the session: slow at first, faster and faster the longer it plays and the bigger it gets

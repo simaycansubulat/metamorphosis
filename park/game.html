@@ -1291,6 +1291,23 @@ void main(){
       aM[o*4] = f.ax[0]; aM[o*4+1] = f.ax[2]; aM[o*4+2] = v[0]; aM[o*4+3] = v[1];
       KIND[i] = 9; }
     points.geometry.getAttribute('aKind').needsUpdate = true;
+    // where the wall stood the ground has bare steps (the lawn behind is higher): fill every step face with soil, and lay stone grit on the footprint
+    { const fp = [], fc = [], R1 = () => R0.next();
+      const soil = (x, y, z, top) => { const b = (0.3 + 0.18 * R1()) * (0.8 + 0.2 * Math.sin(y * 7 + x * 0.3)); const g = top ? 0.08 : 0;
+        fp.push(x, y, z); fc.push(b * (0.78 - g), b * (0.7 + g * 1.5), b * (0.55 - g)); };
+      for (let lx = -28; lx <= 46; lx += 0.2) for (let lz = -10; lz <= 4; lz += 0.2){
+        const [x, z] = fromRuin(lx, lz), h = H(x, z); let lo = h;
+        for (const [ox, oz] of [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]){ const [nx, nz] = fromRuin(lx + ox, lz + oz); lo = Math.min(lo, H(nx, nz)); }
+        const drop = h - lo; if (drop < 0.2) continue;
+        for (let i = 0, n = Math.ceil(drop * 40); i < n; i++){ const y = lo + R1() * drop, j = R0.float(-0.12, 0.12), k = R0.float(-0.12, 0.12); soil(x + j, y, z + k, h - y < 0.15); } }
+      for (let i = 0; i < 60000; i++){ const lx = R0.float(-21, 21), lz = R0.float(-1.4, 1.4), [x, z] = fromRuin(lx, lz), b = 0.4 + 0.3 * R1();
+        fp.push(x, H(x, z) + 0.03 + 0.12 * R1() * R1(), z); fc.push(b * 0.86, b * 0.8, b * 0.68); }
+      const n = fp.length / 3, gf = new THREE.BufferGeometry();
+      gf.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+      gf.setAttribute('aCol', new THREE.BufferAttribute(Uint8Array.from(fc, v => Math.max(0, Math.min(255, v * 255 | 0))), 3, true));
+      gf.setAttribute('aKind', new THREE.BufferAttribute(new Uint8Array(n), 1, false));
+      gf.setAttribute('aRnd', new THREE.BufferAttribute(Uint8Array.from({ length: n }, () => R1() * 255 | 0), 1, true));
+      const fillPts = new THREE.Points(gf, points.material); fillPts.frustumCulled = false; scene.add(fillPts); }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(from, 3)); g.setAttribute('aTo', new THREE.BufferAttribute(to, 3));
     g.setAttribute('aCol', new THREE.BufferAttribute(col, 3, true)); g.setAttribute('aInfo', new THREE.BufferAttribute(info, 3));

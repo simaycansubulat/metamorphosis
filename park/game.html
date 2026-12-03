@@ -1283,7 +1283,7 @@ void main(){
     fall.frustumCulled = false; scene.add(fall);
     S.tips = [];
     for (let r = 0, tries = 0; r < 7 && tries < 400; tries++){ const i = idx[Math.floor(R0.next() * m)], x = POS[i*3], z = POS[i*3+2]; if (Math.hypot(x - wc[0], z - wc[1]) > 14) continue; r++; const a0 = Math.atan2(z - wc[1], x - wc[0]) + R0.float(-0.5, 0.5);
-      const tp = runner(x, z, a0, R0.int(16, 26), t0 + 1.4 + r * 0.35, [0.4, 0.56, 1.0], 1, null, L.origin);
+      const tp = runner(x, z, a0, R0.int(28, 44), t0 + 1.4 + r * 0.35, [0.4, 0.56, 1.0], 1, null, L.origin);
       if (tp && !S.tips.some(q => Math.hypot(q.pos[0] - tp[0], q.pos[2] - tp[1]) < ARM * 2.4)) S.tips.push({ pos: [tp[0], Hs(tp[0], tp[1]) + ARM / 3, tp[1]] }); }
     U.uFall.value = 0; S.phase = 'falling'; S.fallT0 = t0; S.dirty = true; voice.fall();
   }
@@ -1368,39 +1368,58 @@ void main(){
   /* ---- the takeover: from its pieces a root drops to the earth and crawls over the park ---- */
   const GROW_GROUND = 30;
   function runner(x, z, ang, n, birth, c, depth, aerial, Ly){
-    Ly = Ly || L.ground; const segs = [], h = S.mind.heading;
+    // an octilinear network (0/45/90 degrees) like a transit map: thick bright trunks at the root,
+    // splitting again and again into thinner, fainter branches and a fine fringe of hairs
+    Ly = Ly || L.ground; const segs = [], h = S.mind.heading, MAXS = Ly === L.origin ? 9000 : 2600;
     const target = h === 'palace' ? Math.atan2(PALACE[1] - z, PALACE[0] - x) : h === 'away' ? Math.atan2(z - PALACE[1], x - PALACE[0]) : null;
-    const sg = (a, b, br, k) => segs.push(a, b, br, k);
-    const gy = Hs(x, z);
+    const sg = (a, b, br, k) => { if (segs.length < MAXS * 4) segs.push(a, b, br, k); };
+    const Q8 = Math.PI / 4, snap = a => Math.round(a / Q8) * Q8;
+    const gy = Hs(x, z), STEP = 0.55, SMAX = n * STEP * 1.9;
     let k0 = 0;
     if (aerial && aerial[1] - gy > 0.6){ k0 = 0.12; let prev = aerial;
       for (let i = 1; i <= 10; i++){ const q = i / 10, cur = [aerial[0] + (x - aerial[0]) * q + R0.float(-0.08, 0.08), aerial[1] + (gy + 0.05 - aerial[1]) * q, aerial[2] + (z - aerial[2]) * q + R0.float(-0.08, 0.08)]; sg(prev, cur, 0.6, q * k0); prev = cur; } }
-    let px = x, pz = z, py = gy + 0.18, a = ang;
-    for (let i = 1; i <= n; i++){
-      a += R0.float(-0.4, 0.4); if (target != null) a += Math.atan2(Math.sin(target - a), Math.cos(target - a)) * 0.1;
-      const st = R0.float(0.5, 0.9), nx = px + Math.cos(a) * st, nz = pz + Math.sin(a) * st;
-      if (nx < X0 + 3 || nx > X1 - 3 || nz < Z0 + 3 || nz > Z1 - 3) break;
-      const ny = Hs(nx, nz) + 0.18, k = k0 + (1 - k0) * i / n;
-      sg([px, py, pz], [nx, ny, nz], 0.85, k);
-      if (i % 3 === 0){ const side = (i / 3) % 2 ? 1 : -1, la = a + side * R0.float(0.9, 1.4), ls = R0.float(0.14, 0.24) * (1 + 0.6 * S.tempo);
-        const bx = nx + Math.cos(la) * ls * 0.6, bz = nz + Math.sin(la) * ls * 0.6, by = Hs(bx, bz) + 0.22; sg([nx, ny, nz], [bx, by, bz], 0.5, k);
-        const cx = bx + Math.cos(la) * ls * 0.5, cz = bz + Math.sin(la) * ls * 0.5; let prev = null;
-        for (let j = 0; j <= 12; j++){ const th = Math.PI + j / 12 * TAU, r = ls * (0.45 + 0.55 * Math.pow(Math.abs(Math.cos(1.5 * th)), 2)), cur = [cx + Math.cos(la + th) * r, by + 0.02, cz + Math.sin(la + th) * r]; if (prev) sg(prev, cur, 0.7, k); prev = cur; } }
-      if (R0.chance(0.3)) sg([nx, ny, nz], [nx + R0.float(-0.1, 0.1), ny - 0.12, nz + R0.float(-0.1, 0.1)], 0.3, k);
-      if (depth > 0 && i > 4 && R0.chance(0.07)) runner(nx, nz, a + (R0.chance(0.5) ? 1 : -1) * R0.float(0.6, 1.2), Math.floor(n * 0.5), birth + k * Ly.uGrowT.value, c, depth - 1, null, Ly);
-      px = nx; pz = nz; py = ny;
+    const kOf = s => k0 + (1 - k0) * Math.min(1, s / SMAX);
+    let tip = [x, z];
+    // lvl 3 trunk (3 strands) > 2 (2 strands) > 1 (1 strand) > 0 hairs
+    function grow(px, pz, a, steps, lvl, s0, br0){
+      a = snap(a); let s = s0, run = R0.int(2, 6);
+      const W = lvl >= 3 ? [-0.12, -0.04, 0.04, 0.12] : lvl === 2 ? [-0.04, 0.04] : [0];
+      for (let i = 1; i <= steps && segs.length < MAXS * 4; i++){
+        if (--run <= 0){ run = R0.int(2, lvl >= 2 ? 7 : 4);
+          let turn = R0.chance(0.5) ? Q8 : -Q8;
+          if (target != null && lvl >= 2 && R0.chance(0.55)){ const d = Math.atan2(Math.sin(target - a), Math.cos(target - a)); turn = d >= 0 ? Q8 : -Q8; }
+          if (R0.chance(0.75)) a = snap(a + turn); }
+        const nx = px + Math.cos(a) * STEP, nz = pz + Math.sin(a) * STEP;
+        if (nx < X0 + 3 || nx > X1 - 3 || nz < Z0 + 3 || nz > Z1 - 3) break;
+        const fade = 1 - 0.55 * (i / steps), br = br0 * fade, k1 = kOf(s), k2 = kOf(s + STEP);
+        const ox = -Math.sin(a), oz = Math.cos(a), y1 = Hs(px, pz) + 0.18, y2 = Hs(nx, nz) + 0.18;
+        for (const w of W) sg([px + ox * w, y1, pz + oz * w], [nx + ox * w, y2, nz + oz * w], br, k2);
+        s += STEP;
+        // side branches leave at 45 or 90 degrees, one level thinner
+        if (lvl > 0 && i > 1 && R0.chance(lvl >= 3 ? 0.22 : lvl === 2 ? 0.2 : 0.3)){
+          const ba = a + (R0.chance(0.5) ? 1 : -1) * (R0.chance(0.6) ? Q8 : 2 * Q8);
+          const bn = lvl === 1 ? R0.int(1, 3) : Math.max(3, Math.floor((steps - i) * R0.float(0.5, 0.9)) + R0.int(2, 6));
+          grow(nx, nz, ba, bn, lvl - 1, s, lvl === 1 ? br0 * 0.45 : br0 * 0.62); }
+        // the trunk sometimes splits in two
+        if (lvl >= 2 && i > 3 && R0.chance(0.05)) grow(nx, nz, a + (R0.chance(0.5) ? Q8 : -Q8), steps - i, lvl, s, br0 * 0.85);
+        px = nx; pz = nz;
+        if (lvl === 3 && i === steps) tip = [px, pz];
+      }
+      if (lvl === 3 && tip[0] === x && tip[1] === z) tip = [px, pz];
     }
+    const lv = Math.min(3, 2 + depth);
+    grow(x, z, ang, n, lv, 0, 1.0);
     const o0 = Ly.o; let o = o0;
     for (let q = 0; q < segs.length && o + 2 <= Ly.cap; q += 4){ const r = R0.next(), br = segs[q + 2];
       for (const pt of [segs[q], segs[q + 1]]){ const j = o * 3;
         Ly.pos[j] = pt[0]; Ly.pos[j+1] = pt[1]; Ly.pos[j+2] = pt[2];
         Ly.col[j] = c[0] * br; Ly.col[j+1] = c[1] * br; Ly.col[j+2] = c[2] * br;
         Ly.inf[j] = r; Ly.inf[j+1] = birth; Ly.inf[j+2] = segs[q + 3]; o++; } }
-    if (o === o0) return [px, pz];
+    if (o === o0) return tip;
     Ly.o = o;
     for (const nm of ['position', 'aCol', 'aInfo']){ const at = Ly.g.getAttribute(nm); at.addUpdateRange?.(o0 * 3, (o - o0) * 3); at.needsUpdate = true; }
     Ly.g.setDrawRange(0, o);
-    return [px, pz];
+    return tip;
   }
   function rootAll(t){
     for (const p of live()){
